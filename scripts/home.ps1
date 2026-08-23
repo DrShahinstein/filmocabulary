@@ -56,12 +56,22 @@ $TaskName = "Filmocabulary Home Server"
 $LogDir   = Join-Path $ProjectDir "logs"
 $LogFile  = Join-Path $LogDir "home.log"
 
+function Assert-HomeService {
+    if (-not (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) {
+        Write-Error "Service is not installed. Run: scripts\home.ps1 service install"
+        exit 1
+    }
+}
+
 function Install-HomeService {
     New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+    New-Item -ItemType File -Force -Path $LogFile | Out-Null
+
+    $argument = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "& ''{0}'' start *>> ''{1}''"' -f $PSCommandPath, $LogFile
 
     $action = New-ScheduledTaskAction `
         -Execute "powershell.exe" `
-        -Argument "-NoProfile -WindowStyle Hidden -Command `"& '$PSCommandPath' start *>> '$LogFile'`"" `
+        -Argument $argument `
         -WorkingDirectory $ProjectDir
 
     $trigger = New-ScheduledTaskTrigger -AtLogOn
@@ -86,6 +96,18 @@ function Uninstall-HomeService {
 
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
     Write-Host "Service removed."
+}
+
+function Test-ServiceRunning {
+    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    return ($null -ne $task -and $task.State -eq "Running")
+}
+
+function Wait-ServiceStopped {
+    for ($i = 0; $i -lt 40; $i++) {
+        if (-not (Test-ServiceRunning)) { return }
+        Start-Sleep -Milliseconds 500
+    }
 }
 
 function Get-HomeServiceStatus {
@@ -132,14 +154,22 @@ switch ($Command) {
         switch ($action) {
             "install"   { Install-HomeService }
             "uninstall" { Uninstall-HomeService }
-            "start"     { Start-ScheduledTask -TaskName $TaskName }
-            "stop"      { Stop-ScheduledTask -TaskName $TaskName }
+            "start"     { Assert-HomeService; Start-ScheduledTask -TaskName $TaskName }
+            "stop"      { Assert-HomeService; Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue }
             "restart"   {
+                Assert-HomeService
                 Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+                Wait-ServiceStopped
                 Start-ScheduledTask -TaskName $TaskName
             }
             "status"    { Get-HomeServiceStatus }
-            "logs"      { Get-Content -Path $LogFile -Tail 50 -Wait }
+            "logs"      {
+                New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+                if (-not (Test-Path -PathType Leaf $LogFile)) {
+                    New-Item -ItemType File -Force -Path $LogFile | Out-Null
+                }
+                Get-Content -Path $LogFile -Tail 50 -Wait
+            }
             default {
                 Write-Error "Usage: scripts\home.ps1 service {install|uninstall|start|stop|restart|status|logs}"
                 exit 2

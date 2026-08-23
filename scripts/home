@@ -13,6 +13,13 @@ if [[ ! -x "$PYTHON" ]]; then
     exit 1
 fi
 
+require_uvicorn() {
+    if ! "$PYTHON" -c "import uvicorn" >/dev/null 2>&1; then
+        echo "Uvicorn is missing. Install requirements-production.txt in .venv." >&2
+        exit 1
+    fi
+}
+
 prepare() {
     "$PYTHON" manage.py migrate --noinput
     "$PYTHON" manage.py collectstatic --noinput
@@ -89,6 +96,7 @@ service_install_macos() {
     local plist_path
     plist_path="$(launchd_plist_path)"
     mkdir -p "$(dirname "$plist_path")" "$LOG_DIR"
+    touch "$LOG_DIR/home.out.log" "$LOG_DIR/home.err.log"
 
     cat > "$plist_path" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -141,11 +149,20 @@ service_control_macos() {
         start)   launchctl load -w "$plist_path" ;;
         stop)    launchctl unload "$plist_path" ;;
         restart) launchctl kickstart -k "gui/$(id -u)/$(launchd_label)" ;;
-        status)  launchctl list | grep "$(launchd_label)" || echo "Not running." ;;
+        status)
+            if launchctl list "$(launchd_label)" >/dev/null 2>&1; then
+                launchctl list "$(launchd_label)"
+                echo "Running."
+            else
+                echo "Not running."
+            fi
+            ;;
     esac
 }
 
 service_logs_macos() {
+    mkdir -p "$LOG_DIR"
+    touch "$LOG_DIR/home.out.log" "$LOG_DIR/home.err.log"
     exec tail -f "$LOG_DIR/home.out.log" "$LOG_DIR/home.err.log"
 }
 
@@ -176,10 +193,7 @@ service_command() {
 command="${1:-start}"
 case "$command" in
     start)
-        if ! "$PYTHON" -c "import uvicorn" >/dev/null 2>&1; then
-            echo "Uvicorn is missing. Install requirements-production.txt in .venv." >&2
-            exit 1
-        fi
+        require_uvicorn
         prepare
         exec "$PYTHON" -m config.uvicorn
         ;;
