@@ -56,6 +56,13 @@ $TaskName = "Filmocabulary Home Server"
 $LogDir   = Join-Path $ProjectDir "logs"
 $LogFile  = Join-Path $LogDir "home.log"
 
+function Stop-UvicornProcess {
+    $processes = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*config.uvicorn*" }
+    foreach ($proc in $processes) {
+        Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Assert-HomeService {
     if (-not (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) {
         Write-Error "Service is not installed. Run: scripts\home.ps1 service install"
@@ -67,11 +74,15 @@ function Install-HomeService {
     New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
     New-Item -ItemType File -Force -Path $LogFile | Out-Null
 
-    $argument = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "& ''{0}'' start *>> ''{1}''"' -f $PSCommandPath, $LogFile
+    $vbsPath    = Join-Path $ProjectDir "scripts\run_hidden.vbs"
+    $vbsContent = 'Set WshShell = CreateObject("WScript.Shell")' + "`r`n" +
+                  'WshShell.Run "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ""& ''{0}'' start *>> ''{1}''""", 0, True' -f $PSCommandPath, $LogFile
+
+    Set-Content -Path $vbsPath -Value $vbsContent -Encoding ASCII
 
     $action = New-ScheduledTaskAction `
-        -Execute "powershell.exe" `
-        -Argument $argument `
+        -Execute "wscript.exe" `
+        -Argument "`"$vbsPath`"" `
         -WorkingDirectory $ProjectDir
 
     $trigger = New-ScheduledTaskTrigger -AtLogOn
@@ -94,13 +105,18 @@ function Uninstall-HomeService {
     Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue |
         Stop-ScheduledTask -ErrorAction SilentlyContinue
 
+    Stop-UvicornProcess
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+
+    $vbsPath = Join-Path $ProjectDir "scripts\run_hidden.vbs"
+    if (Test-Path $vbsPath) { Remove-Item $vbsPath -Force }
+
     Write-Host "Service removed."
 }
 
 function Test-ServiceRunning {
-    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-    return ($null -ne $task -and $task.State -eq "Running")
+    $proc = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*config.uvicorn*" }
+    return ($null -ne $proc)
 }
 
 function Wait-ServiceStopped {
@@ -117,9 +133,16 @@ function Get-HomeServiceStatus {
         return
     }
 
+    $isRunning = Test-ServiceRunning
     $info = $task | Get-ScheduledTaskInfo
-    Write-Host "State: $($task.State)"
-    Write-Host "Last run: $($info.LastRunTime)  Result: $($info.LastTaskResult)"
+    
+    if ($isRunning) {
+        Write-Host "State: Running"
+    } else {
+        Write-Host "State: Stopped ($($task.State))"
+    }
+    
+    Write-Host "Last run: $($info.LastRunTime)   Result: $($info.LastTaskResult)"
     Write-Host "Next run: $($info.NextRunTime)"
 }
 
@@ -130,8 +153,13 @@ switch ($Command) {
             exit 1
         }
         Invoke-Prepare
+        $env:PYTHONUNBUFFERED = "1"
+        $OldEAP = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
         & $Python -m config.uvicorn
-        exit $LASTEXITCODE
+        $exitCode = $LASTEXITCODE
+        $ErrorActionPreference = $OldEAP
+        exit $exitCode
     }
 
     "prepare" {
@@ -155,10 +183,15 @@ switch ($Command) {
             "install"   { Install-HomeService }
             "uninstall" { Uninstall-HomeService }
             "start"     { Assert-HomeService; Start-ScheduledTask -TaskName $TaskName }
-            "stop"      { Assert-HomeService; Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue }
+            "stop"      { 
+                Assert-HomeService
+                Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+                Stop-UvicornProcess
+            }
             "restart"   {
                 Assert-HomeService
                 Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+                Stop-UvicornProcess
                 Wait-ServiceStopped
                 Start-ScheduledTask -TaskName $TaskName
             }

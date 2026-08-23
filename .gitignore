@@ -16,6 +16,7 @@ env/
 .tox/
 .nox/
 .pip-cache/
+*.vbs
 
 # Python caches, coverage, and build output
 __pycache__/
