@@ -163,3 +163,17 @@ variants side by side; source provenance is still printed to the terminal.
 ## Home Production
 
 See [PRODUCTION.md](PRODUCTION.md)
+
+## Preview
+
+<img width="1633" height="961" alt="Image" src="https://github.com/user-attachments/assets/3d00b905-1326-48d2-a03f-f1501aa69e53" />
+
+---
+
+<img width="1632" height="962" alt="Image" src="https://github.com/user-attachments/assets/ef693abc-c42a-4573-bbea-03f88349ab1c" />
+
+---
+
+<img width="1638" height="959" alt="Image" src="https://github.com/user-attachments/assets/abf97d8b-8fa2-41d4-b646-b4bb729e795e" />
+
+
