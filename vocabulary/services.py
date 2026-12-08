@@ -45,11 +45,8 @@ from .source_cache import (
     store_owned_subtitle_cache,
 )
 from .subtitle_filter import (
-    DEFAULT_MAX_CHARACTERS,
-    DEFAULT_MAX_WORDS,
     SubtitleFilterConfigurationError,
     filter_subtitle_document,
-    subtitle_filter_budget,
 )
 from .text import (
     BlankSentenceError,
@@ -238,47 +235,19 @@ class VocabularyGenerationResult:
         return tuple(reasons)
 
 
-def _positive_filter_limit(setting_name: str, default: int) -> int:
-    value = getattr(settings, setting_name, default)
-    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
-        raise SubtitleFilterConfigurationError(
-            "Subtitle filtering is not configured correctly."
-        )
-    return value
-
-
-def _filter_source(
-    document: SourceDocument,
-    *,
-    item_count: int,
-) -> SourceDocument:
-    budget = subtitle_filter_budget(
-        item_count,
-        base_max_words=_positive_filter_limit(
-            "VOCABULARY_FILTER_MAX_WORDS",
-            DEFAULT_MAX_WORDS,
-        ),
-        base_max_characters=_positive_filter_limit(
-            "VOCABULARY_FILTER_MAX_CHARACTERS",
-            DEFAULT_MAX_CHARACTERS,
-        ),
-    )
-    return filter_subtitle_document(
-        document,
-        max_words=budget.max_words,
-        max_characters=budget.max_characters,
-    )
+def _filter_source(document: SourceDocument) -> SourceDocument:
+    return filter_subtitle_document(document)
 
 
 def prepare_benchmark_source(
     document: SourceDocument,
     *,
-    candidate_limit: int,
+    candidate_limit: int | None = None,
 ) -> SourceDocument:
-    """Apply the production source filter without consulting cache or database."""
+    """Apply production source cleaning without consulting cache or database."""
     if not isinstance(document, SourceDocument) or not document.text.strip():
         raise ValueError("source must be a non-empty SourceDocument.")
-    if (
+    if candidate_limit is not None and (
         not isinstance(candidate_limit, int)
         or isinstance(candidate_limit, bool)
         or not 1 <= candidate_limit <= MAX_GENERATION_CANDIDATES
@@ -286,20 +255,7 @@ def prepare_benchmark_source(
         raise ValueError(
             f"candidate_limit must be between 1 and {MAX_GENERATION_CANDIDATES}."
         )
-    return _filter_source(
-        document,
-        item_count=min(candidate_limit, MAX_GENERATION_ITEMS),
-    )
-
-
-def _bound_cached_source(
-    document: SourceDocument,
-    *,
-    item_count: int,
-) -> SourceDocument:
-    if item_count == MAX_GENERATION_ITEMS:
-        return document
-    return _filter_source(document, item_count=item_count)
+    return _filter_source(document)
 
 
 def prepare_vocabulary_source(
@@ -310,38 +266,36 @@ def prepare_vocabulary_source(
     item_count: int = 12,
     uploaded_source: SourceDocument | None = None,
 ) -> PreparedVocabularySource:
-    """Prepare bounded source context, consulting the owned cache before HTTP."""
+    """Prepare cleaned source dialogue, consulting the owned cache before HTTP."""
+    del item_count  # Full cleaned dialogue is prepared independent of request size.
     if uploaded_source is not None:
         try:
-            filtered_source = _filter_source(
-                uploaded_source,
-                item_count=item_count,
-            )
+            cleaned_source = _filter_source(uploaded_source)
         except (SubtitleFilterConfigurationError, TypeError, ValueError):
-            logger.exception("Uploaded vocabulary source could not be filtered")
+            logger.exception("Uploaded vocabulary source could not be cleaned")
             return PreparedVocabularySource(
                 source=None,
                 movie=None,
                 note=(
-                    "The uploaded source could not be pre-filtered. "
+                    "The uploaded source could not be cleaned. "
                     "Generated from model knowledge instead."
                 ),
             )
-        if filtered_source.text:
+        if cleaned_source.text:
             return PreparedVocabularySource(
-                source=filtered_source,
+                source=cleaned_source,
                 movie=None,
                 note=(
                     f"Source: uploaded {uploaded_source.format.upper()} file, "
-                    "pre-filtered locally."
+                    "cleaned locally."
                 ),
             )
         return PreparedVocabularySource(
             source=None,
             movie=None,
             note=(
-                "The uploaded source contained no locally recognized B1-C2 "
-                "candidates. Generated from model knowledge instead."
+                "The uploaded source contained no usable dialogue text. "
+                "Generated from model knowledge instead."
             ),
         )
 
@@ -358,35 +312,18 @@ def prepare_vocabulary_source(
 
     if cached is not None and cached.cache_hit:
         if cached.document is not None:
-            try:
-                bounded_source = _bound_cached_source(
-                    cached.document,
-                    item_count=item_count,
-                )
-            except (SubtitleFilterConfigurationError, TypeError, ValueError):
-                logger.exception("Cached vocabulary source could not be bounded")
-                return PreparedVocabularySource(
-                    source=None,
-                    movie=cached.movie,
-                    note=(
-                        "Cached subtitles could not be bounded safely. "
-                        "Generated from model knowledge instead."
-                    ),
-                    cache_hit=True,
-                )
-            else:
-                return PreparedVocabularySource(
-                    source=bounded_source if bounded_source.text else None,
-                    movie=cached.movie,
-                    note="Source: locally cached, pre-filtered English subtitles.",
-                    cache_hit=True,
-                )
+            return PreparedVocabularySource(
+                source=cached.document,
+                movie=cached.movie,
+                note="Source: locally cached English subtitles.",
+                cache_hit=True,
+            )
         return PreparedVocabularySource(
             source=None,
             movie=cached.movie,
             note=(
-                "Cached subtitles contained no locally recognized B1-C2 "
-                "candidates. Generated from model knowledge instead."
+                "Cached subtitles contained no usable dialogue text. "
+                "Generated from model knowledge instead."
             ),
             cache_hit=True,
         )
@@ -413,25 +350,22 @@ def prepare_vocabulary_source(
         )
 
     try:
-        cache_source = _filter_source(
-            acquired.document,
-            item_count=MAX_GENERATION_ITEMS,
-        )
+        cleaned_source = _filter_source(acquired.document)
         stored = store_owned_subtitle_cache(
             user=user,
             title=title,
             release_year=release_year,
-            filtered_text=cache_source.text,
+            filtered_text=cleaned_source.text,
             imdb_id=acquired.imdb_id,
             cache_version=CURRENT_SUBTITLE_CACHE_VERSION,
         )
     except (SubtitleCacheError, SubtitleFilterConfigurationError, TypeError, ValueError):
-        logger.exception("Acquired subtitle source could not be filtered or cached")
+        logger.exception("Acquired subtitle source could not be cleaned or cached")
         return PreparedVocabularySource(
             source=None,
             movie=cached_movie,
             note=(
-                "Automatic subtitles could not be pre-filtered safely. "
+                "Automatic subtitles could not be cleaned safely. "
                 "Generated from model knowledge instead."
             ),
         )
@@ -441,31 +375,16 @@ def prepare_vocabulary_source(
             source=None,
             movie=stored.movie,
             note=(
-                "Automatically matched subtitles contained no locally recognized "
-                "B1-C2 candidates. Generated from model knowledge instead."
-            ),
-        )
-    try:
-        bounded_source = _bound_cached_source(
-            stored.document,
-            item_count=item_count,
-        )
-    except (SubtitleFilterConfigurationError, TypeError, ValueError):
-        logger.exception("Stored vocabulary source could not be bounded")
-        return PreparedVocabularySource(
-            source=None,
-            movie=stored.movie,
-            note=(
-                "Automatic subtitles could not be bounded safely. "
+                "Automatically matched subtitles contained no usable dialogue text. "
                 "Generated from model knowledge instead."
             ),
         )
     return PreparedVocabularySource(
-        source=bounded_source if bounded_source.text else None,
+        source=stored.document,
         movie=stored.movie,
         note=(
             f"Source: automatically matched English subtitles from "
-            f"{acquired.provider}, pre-filtered and cached locally."
+            f"{acquired.provider}, cleaned and cached locally."
         ),
     )
 

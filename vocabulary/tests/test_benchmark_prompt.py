@@ -324,7 +324,7 @@ class BenchmarkPromptCommandTests(SimpleTestCase):
 
     @patch("vocabulary.management.commands.benchmark_prompt.acquire_automatic_source")
     @patch("vocabulary.management.commands.benchmark_prompt.benchmark_vocabulary_prompt")
-    def test_parses_and_prefilters_local_source_file(
+    def test_parses_and_cleans_local_source_file(
         self,
         benchmark,
         acquire_source,
@@ -360,7 +360,7 @@ class BenchmarkPromptCommandTests(SimpleTestCase):
         self.assertEqual(payload["source"]["format"], "script")
         self.assertTrue(payload["source"]["pre_filtered"])
         self.assertEqual(len(payload["source"]["prompt_sha256"]), 64)
-        self.assertIn("pre-filtered in memory", stderr.getvalue())
+        self.assertIn("cleaned in memory", stderr.getvalue())
         acquire_source.assert_not_called()
 
     @override_settings(VOCABULARY_AUTO_SOURCE_PROVIDER="opensubtitles")
@@ -416,7 +416,7 @@ class BenchmarkPromptCommandTests(SimpleTestCase):
         self.assertEqual(payload["source"]["source_id"], "123")
         self.assertEqual(payload["source"]["imdb_id"], "443706")
         self.assertIn("IMDb tt0443706", stderr.getvalue())
-        self.assertIn("pre-filtered in memory", stderr.getvalue())
+        self.assertIn("cleaned in memory", stderr.getvalue())
         self.assertNotIn("cached", stderr.getvalue().casefold())
 
     @override_settings(VOCABULARY_AUTO_SOURCE_PROVIDER="opensubtitles")

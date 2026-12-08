@@ -1,6 +1,5 @@
-from unittest.mock import call, patch
+from unittest.mock import patch
 
-from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 
@@ -9,7 +8,6 @@ from vocabulary.ingestion import SourceDocument
 from vocabulary.services import prepare_vocabulary_source
 from vocabulary.source_acquisition import AcquiredSource, SourceNotFoundError
 from vocabulary.source_cache import CURRENT_SUBTITLE_CACHE_VERSION
-from vocabulary.subtitle_filter import subtitle_filter_budget
 
 
 @override_settings(VOCABULARY_AUTO_SOURCE_PROVIDER="opensubtitles")
@@ -35,12 +33,12 @@ class PreparedVocabularySourceTests(TestCase):
         )
 
     @patch("vocabulary.services.acquire_automatic_source")
-    def test_uploaded_source_is_filtered_without_automatic_acquisition(
+    def test_uploaded_source_is_cleaned_without_automatic_acquisition(
         self,
         acquire_source,
     ):
         uploaded = SourceDocument(
-            text="I am here.\nWe must scrutinize every detail.",
+            text="Yeah, okay.\nWe must scrutinize every detail.",
             format="srt",
             filename="zodiac.srt",
         )
@@ -99,7 +97,7 @@ class PreparedVocabularySourceTests(TestCase):
 
     @patch("vocabulary.services._filter_source")
     @patch("vocabulary.services.acquire_automatic_source")
-    def test_cache_miss_uses_saved_imdb_id_then_filters_and_stores(
+    def test_cache_miss_uses_saved_imdb_id_then_cleans_and_stores(
         self,
         acquire_source,
         filter_source,
@@ -111,18 +109,14 @@ class PreparedVocabularySourceTests(TestCase):
             imdb_id="443706",
         )
         acquired = self.acquired_source(text="Raw subtitle dialogue.")
-        filtered = SourceDocument(
+        cleaned = SourceDocument(
             text="We must scrutinize every detail.",
             format="srt",
             filename="zodiac.en.srt",
-        )
-        acquire_source.return_value = acquired
-        bounded = SourceDocument(
-            text=filtered.text,
-            format="script",
             pre_filtered=True,
         )
-        filter_source.side_effect = [filtered, bounded]
+        acquire_source.return_value = acquired
+        filter_source.return_value = cleaned
 
         prepared = prepare_vocabulary_source(
             user=self.user,
@@ -135,20 +129,7 @@ class PreparedVocabularySourceTests(TestCase):
             release_year=2007,
             imdb_id="443706",
         )
-        self.assertEqual(
-            filter_source.call_args_list,
-            [
-                call(acquired.document, item_count=100),
-                call(
-                    SourceDocument(
-                        text=filtered.text,
-                        format="script",
-                        pre_filtered=True,
-                    ),
-                    item_count=12,
-                ),
-            ],
-        )
+        filter_source.assert_called_once_with(acquired.document)
         movie.refresh_from_db()
         self.assertEqual(
             movie.filtered_subtitle_text,
@@ -162,27 +143,15 @@ class PreparedVocabularySourceTests(TestCase):
         self.assertEqual(prepared.source.text, movie.filtered_subtitle_text)
 
     @patch("vocabulary.services.acquire_automatic_source")
-    def test_filtered_cache_serves_small_then_large_dynamic_requests(
+    def test_cleaned_cache_reuses_full_dialogue_across_item_counts(
         self,
         acquire_source,
     ):
-        def letters(number):
-            output = ""
-            while True:
-                number, remainder = divmod(number, 26)
-                output = chr(97 + remainder) + output
-                if number == 0:
-                    return output
-                number -= 1
-
         dialogue = "\n".join(
-            ["Hello, I am coming."]
+            ["Yeah, okay."]
             + [
-                (
-                    f"Marker{letters(index)} requires investigators to scrutinize "
-                    "this deliberately extended and complicated piece of evidence."
-                )
-                for index in range(220)
+                f"Scene {index} requires investigators to scrutinize the evidence."
+                for index in range(1, 50)
             ]
         )
         acquire_source.return_value = self.acquired_source(text=dialogue)
@@ -202,27 +171,11 @@ class PreparedVocabularySourceTests(TestCase):
 
         self.assertEqual(acquire_source.call_count, 1)
         movie = Movie.objects.get(user=self.user, title="Zodiac")
-        small_budget = subtitle_filter_budget(
-            10,
-            base_max_words=settings.VOCABULARY_FILTER_MAX_WORDS,
-            base_max_characters=settings.VOCABULARY_FILTER_MAX_CHARACTERS,
-        )
-        large_budget = subtitle_filter_budget(
-            100,
-            base_max_words=settings.VOCABULARY_FILTER_MAX_WORDS,
-            base_max_characters=settings.VOCABULARY_FILTER_MAX_CHARACTERS,
-        )
-        self.assertLessEqual(
-            len(small.source.text),
-            small_budget.max_characters,
-        )
-        self.assertLessEqual(
-            len(large.source.text),
-            large_budget.max_characters,
-        )
-        self.assertGreater(len(large.source.text), len(small.source.text))
+        self.assertEqual(small.source.text, movie.filtered_subtitle_text)
         self.assertEqual(large.source.text, movie.filtered_subtitle_text)
-        self.assertNotIn("Hello, I am coming.", movie.filtered_subtitle_text)
+        self.assertTrue(large.cache_hit)
+        self.assertNotIn("Yeah, okay.", movie.filtered_subtitle_text)
+        self.assertIn("Scene 49", movie.filtered_subtitle_text)
 
     @patch("vocabulary.services._filter_source")
     @patch("vocabulary.services.acquire_automatic_source")
@@ -285,17 +238,18 @@ class PreparedVocabularySourceTests(TestCase):
 
     @patch("vocabulary.services._filter_source")
     @patch("vocabulary.services.acquire_automatic_source")
-    def test_empty_filter_result_is_negative_cached_and_skips_next_fetch(
+    def test_empty_cleaned_result_is_negative_cached_and_skips_next_fetch(
         self,
         acquire_source,
         filter_source,
     ):
-        acquired = self.acquired_source(text="I am here.")
+        acquired = self.acquired_source(text="Yeah, okay.")
         acquire_source.return_value = acquired
         filter_source.return_value = SourceDocument(
             text="",
             format="srt",
             filename="zodiac.en.srt",
+            pre_filtered=True,
         )
 
         first = prepare_vocabulary_source(

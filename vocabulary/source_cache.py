@@ -10,7 +10,7 @@ from .ingestion import SourceDocument
 
 
 # Bump when filter rules or the meaning/size of the cached source envelope changes.
-CURRENT_SUBTITLE_CACHE_VERSION = 3
+CURRENT_SUBTITLE_CACHE_VERSION = 4
 MAX_SUBTITLE_CACHE_VERSION = 32767
 
 

@@ -340,7 +340,7 @@ class VocabularyViewTests(TestCase):
             item_count=10,
             source=cached_source,
         )
-        self.assertContains(response, "locally cached, pre-filtered English subtitles")
+        self.assertContains(response, "locally cached English subtitles")
 
     @override_settings(VOCABULARY_AUTO_SOURCE_PROVIDER="opensubtitles")
     @patch("vocabulary.services.acquire_automatic_source")
@@ -394,10 +394,11 @@ class VocabularyViewTests(TestCase):
             format="srt",
             filename="arrival.en.srt",
         )
-        filtered_source = SourceDocument(
+        cleaned_source = SourceDocument(
             text="Her hypothesis was difficult to substantiate.",
             format="srt",
             filename="arrival.en.srt",
+            pre_filtered=True,
         )
         acquire_source.return_value = AcquiredSource(
             document=raw_source,
@@ -405,12 +406,7 @@ class VocabularyViewTests(TestCase):
             source_id="456",
             imdb_id="2543164",
         )
-        bounded_source = SourceDocument(
-            text=filtered_source.text,
-            format="script",
-            pre_filtered=True,
-        )
-        filter_source.side_effect = [filtered_source, bounded_source]
+        filter_source.return_value = cleaned_source
         generate.side_effect = VocabularyProviderError(
             "Vocabulary generation is temporarily unavailable."
         )
@@ -430,32 +426,19 @@ class VocabularyViewTests(TestCase):
         self.assertEqual(cached_movie.imdb_id, "2543164")
         self.assertEqual(
             cached_movie.filtered_subtitle_text,
-            filtered_source.text,
+            cleaned_source.text,
         )
         acquire_source.assert_called_once_with(
             title="Arrival",
             release_year=2016,
             imdb_id=None,
         )
-        self.assertEqual(
-            filter_source.call_args_list,
-            [
-                call(raw_source, item_count=100),
-                call(
-                    SourceDocument(
-                        text=filtered_source.text,
-                        format="script",
-                        pre_filtered=True,
-                    ),
-                    item_count=10,
-                ),
-            ],
-        )
+        filter_source.assert_called_once_with(raw_source)
         generate.assert_called_once_with(
             movie=cached_movie,
             item_count=10,
             source=SourceDocument(
-                text=filtered_source.text,
+                text=cleaned_source.text,
                 format="script",
                 pre_filtered=True,
             ),

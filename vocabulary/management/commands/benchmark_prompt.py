@@ -296,12 +296,11 @@ class Command(BaseCommand):
                 raise CommandError(str(exc)) from exc
             if not prepared_source.text.strip():
                 raise CommandError(
-                    "The source file contained no locally recognized B1-C2 "
-                    "candidate context."
+                    "The source file contained no usable dialogue text."
                 )
             source_note = (
                 f'Source: local {original_source.format.upper()} file "'
-                f'{original_source.filename}", pre-filtered in memory.'
+                f'{original_source.filename}", cleaned in memory.'
             )
             source_details = _source_metadata(
                 original=original_source,
@@ -348,7 +347,7 @@ class Command(BaseCommand):
                     ):
                         source_note = (
                             "Source: automatically acquired subtitles could not be "
-                            "pre-filtered safely; using model knowledge."
+                            "cleaned safely; using model knowledge."
                         )
                         source_details = _source_status_metadata(
                             origin="automatic",
@@ -367,14 +366,13 @@ class Command(BaseCommand):
                                 f"{acquired_source.provider} "
                                 f"(IMDb {imdb_reference}, source "
                                 f"{acquired_source.source_id}); fetched and "
-                                "pre-filtered in memory for this run."
+                                "cleaned in memory for this run."
                             )
                             source_status = "used"
                         else:
                             source_note = (
                                 "Source: automatically acquired English subtitles "
-                                "contained no locally recognized B1-C2 candidate "
-                                "context; using model knowledge."
+                                "contained no usable dialogue text; using model knowledge."
                             )
                             source_status = "filtered_empty"
                         source_details = _source_metadata(

@@ -7,7 +7,7 @@ Filmocabulary is a smart vocabulary learning web-app that transforms film subtit
 - Universal OpenAI-compatible LLM integration with structured, validated output
 - Automatic English subtitle lookup through OpenSubtitles
 - Optional `.srt` or `.txt` upload when automatic lookup is unavailable
-- Local subtitle filtering and per-user caching to reduce repeated input-token usage
+- Local subtitle cleaning and per-user caching to avoid repeated downloads and preparation
 - Saved movie library with vocabulary management
 - Definition, fill-in-the-blank, and mixed practice modes
 - Part-of-speech-aware distractors for five-option definition and cloze questions
@@ -82,8 +82,7 @@ OPENSUBTITLES_USER_AGENT=Filmocabulary v1.0
 ...
 ```
 
-See `.env.example` for descriptions, OpenAI/Gemini/custom-provider examples, and subtitle
-filter presets.
+See `.env.example` for descriptions and OpenAI/Gemini/custom-provider examples.
 
 ## Generation Behavior
 
@@ -102,10 +101,6 @@ It can provide a better final deck, especially when the first extraction is nois
 is not required for vocabulary generation to work well. Think of it as an optional quality
 control rather than a necessary step.
 
-A 100-word generation commonly uses around `12,000-15,000` tokens without editorial
-review. When review is enabled, allow roughly `25,000-30,000` tokens for the same job.
-Actual usage varies by movie, model, subtitle source, and the number of cards retained.
-
 Enable it when the extra quality is worth the additional tokens:
 
 ```env
@@ -114,10 +109,11 @@ LLM_EDITORIAL_REVIEW=True
 
 ### Subtitle Preparation
 
-When subtitles are available, Filmocabulary cleans and shortens them before sending them
-to the model. It removes timestamps and low-value dialogue while keeping complete
-sentences, phrasal verbs, idioms, and useful context. The filtered source is cached so it
-does not need to be downloaded and prepared again for every request.
+When subtitles are available, Filmocabulary cleans them before sending them to the model.
+It strips timestamps, SDH hearing-impaired tags, music cues, subtitle ads, repeated lines,
+and empty backchannel chatter while keeping the movie's full spoken dialogue intact. The
+cleaned dialogue is cached per user so it does not need to be downloaded and prepared again
+for every request.
 
 Each generated card is checked independently. One bad card does not discard the others,
 and an item can still be used in definition quizzes even when a safe cloze sentence cannot
@@ -134,7 +130,7 @@ python manage.py makemigrations --check --dry-run
 
 ## Prompt Benchmarking
 
-The benchmark command uses the same vocabulary extraction, Python pre-filtering,
+The benchmark command uses the same vocabulary extraction, subtitle cleaning,
 grounding, and validation pipeline as the application, while running entirely in
 memory and independently of the SQLite database. This makes it easy to inspect and
 compare generated vocabulary while refining prompts.
@@ -150,11 +146,11 @@ Full artifacts report extraction yield, reviewed yield, and editorial filtering
 separately, so prompt iterations remain comparable when the review stage removes cards.
 
 Without `--source-file`, the command attempts the configured OpenSubtitles acquisition
-path, pre-filters the downloaded English subtitles entirely in memory, and reports the
+path, cleans the downloaded English subtitles entirely in memory, and reports the
 provider, IMDb ID, subtitle source ID, and source fingerprint. It never reads or writes
 the application's subtitle cache. Acquisition failures are reported before the command
 visibly falls back to model knowledge. Local sources must be `.txt` or `.srt`; they use
-the same filtering pipeline and bypass automatic acquisition.
+the same cleaning pipeline and bypass automatic acquisition.
 
 Use `--words-only` to write
 or print the accepted vocabulary array without the metadata wrapper when comparing prompt
