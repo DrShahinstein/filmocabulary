@@ -12,6 +12,7 @@ class HomeProductionSettingsTests(SimpleTestCase):
     def run_settings_probe(self, **environment):
         with TemporaryDirectory() as temporary_directory:
             probe_environment = os.environ.copy()
+            probe_environment.pop("TIME_ZONE", None)
             probe_environment.update(
                 {
                     "DJANGO_SETTINGS_MODULE": "config.settings.production",
@@ -38,7 +39,8 @@ class HomeProductionSettingsTests(SimpleTestCase):
                         "'redirect': settings.SECURE_SSL_REDIRECT, "
                         "'csrf_secure': settings.CSRF_COOKIE_SECURE, "
                         "'session_secure': settings.SESSION_COOKIE_SECURE, "
-                        "'signup': settings.SIGNUP_ENABLED}))"
+                        "'signup': settings.SIGNUP_ENABLED, "
+                        "'time_zone': settings.TIME_ZONE}))"
                     ),
                 ],
                 cwd=settings.BASE_DIR,
@@ -57,6 +59,7 @@ class HomeProductionSettingsTests(SimpleTestCase):
         self.assertFalse(configuration["csrf_secure"])
         self.assertFalse(configuration["session_secure"])
         self.assertFalse(configuration["signup"])
+        self.assertEqual(configuration["time_zone"], "Europe/Istanbul")
 
     def test_home_can_deliberately_enable_signup(self):
         configuration = self.run_settings_probe(SIGNUP_ENABLED="True")
@@ -69,3 +72,13 @@ class HomeProductionSettingsTests(SimpleTestCase):
         self.assertTrue(configuration["redirect"])
         self.assertTrue(configuration["csrf_secure"])
         self.assertTrue(configuration["session_secure"])
+
+    def test_time_zone_can_be_configured_via_environment(self):
+        configuration = self.run_settings_probe(TIME_ZONE="UTC")
+
+        self.assertEqual(configuration["time_zone"], "UTC")
+
+    def test_blank_time_zone_falls_back_to_default(self):
+        configuration = self.run_settings_probe(TIME_ZONE="   ")
+
+        self.assertEqual(configuration["time_zone"], "Europe/Istanbul")

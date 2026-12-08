@@ -12,6 +12,7 @@ env = environ.Env(
     DEBUG=(bool, False),
     DJANGO_SECRET_KEY=str,
     ALLOWED_HOSTS=(list, ["localhost", "127.0.0.1"]),
+    TIME_ZONE=(str, "Europe/Istanbul"),
     LLM_API_KEY=(str, ""),
     LLM_MODEL=(str, "gpt-4.1-mini"),
     LLM_BASE_URL=(str, "https://api.openai.com/v1"),
@@ -95,7 +96,7 @@ DATABASES = {
 AUTH_PASSWORD_VALIDATORS = []
 
 LANGUAGE_CODE = "en-us"
-TIME_ZONE = "Europe/Istanbul"
+TIME_ZONE = env("TIME_ZONE").strip() or "Europe/Istanbul"
 USE_I18N = True
 USE_TZ = True
 
