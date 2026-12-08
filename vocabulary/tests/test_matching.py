@@ -1,6 +1,9 @@
+from unittest.mock import patch
+
 from django.test import SimpleTestCase
 
-from vocabulary.matching import source_contains_term
+from vocabulary import matching
+from vocabulary.matching import SourceTextIndex, find_term_matches, source_contains_term
 
 
 class SourceTermMatchingTests(SimpleTestCase):
@@ -76,3 +79,28 @@ class SourceTermMatchingTests(SimpleTestCase):
 
     def test_does_not_match_unrelated_term(self):
         self.assertFalse(source_contains_term("They examined it.", "scrutinize"))
+
+    def test_source_text_index_matches_and_tokenizes_source_once(self):
+        transcript = (
+            "The reporter scrutinized every detail and backed her colleague up. "
+            "Several people were waiting."
+        )
+        with patch.object(
+            matching,
+            "_tokens_with_spans",
+            wraps=matching._tokens_with_spans,
+        ) as tokenize:
+            index = SourceTextIndex.from_text(transcript)
+            self.assertTrue(index.contains_term("scrutinize"))
+            self.assertTrue(index.contains_term("back up"))
+            self.assertTrue(index.contains_term("person"))
+            self.assertFalse(index.contains_term("alibi"))
+
+        source_calls = [
+            call for call in tokenize.call_args_list if call.args == (transcript,)
+        ]
+        self.assertEqual(len(source_calls), 1)
+        self.assertEqual(
+            index.find_matches("back up"),
+            find_term_matches(transcript, "back up"),
+        )

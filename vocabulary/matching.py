@@ -283,8 +283,11 @@ def _tokens_match(left: str, right: str) -> bool:
     return bool(lemma_candidates(left) & lemma_candidates(right))
 
 
-def find_term_matches(source_text: str, term: str) -> tuple[TermMatch, ...]:
-    """Return morphological term matches with their original surface spans."""
+def _find_term_matches(
+    source_text: str,
+    source_tokens: tuple[_Token, ...],
+    term: str,
+) -> tuple[TermMatch, ...]:
     target = term.strip()
     if not target:
         return ()
@@ -302,7 +305,6 @@ def find_term_matches(source_text: str, term: str) -> tuple[TermMatch, ...]:
             for exact_start, exact_end in exact_spans
         )
 
-    source_tokens = _tokens_with_spans(source_text)
     term_tokens = normalise_tokens(target)
     if not source_tokens or not term_tokens:
         return tuple(TermMatch(spans) for spans in sorted(matches))
@@ -342,6 +344,31 @@ def find_term_matches(source_text: str, term: str) -> tuple[TermMatch, ...]:
                     matches.add(spans)
 
     return tuple(TermMatch(spans) for spans in sorted(matches))
+
+
+@dataclass(frozen=True, slots=True)
+class SourceTextIndex:
+    """Pre-tokenized source text for repeated morphological term matching."""
+
+    text: str
+    tokens: tuple[_Token, ...]
+
+    @classmethod
+    def from_text(cls, source_text: str) -> "SourceTextIndex":
+        return cls(text=source_text, tokens=_tokens_with_spans(source_text))
+
+    def find_matches(self, term: str) -> tuple[TermMatch, ...]:
+        return _find_term_matches(self.text, self.tokens, term)
+
+    def contains_term(self, term: str) -> bool:
+        return bool(self.find_matches(term))
+
+
+def find_term_matches(source_text: str, term: str) -> tuple[TermMatch, ...]:
+    """Return morphological term matches with their original surface spans."""
+    if not term.strip():
+        return ()
+    return _find_term_matches(source_text, _tokens_with_spans(source_text), term)
 
 
 def source_contains_term(source_text: str, term: str) -> bool:

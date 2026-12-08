@@ -947,3 +947,31 @@ class VocabularyGenerationServiceTests(TestCase):
 
         self.assertFalse(Movie.objects.exists())
         self.assertFalse(VocabularyItem.objects.exists())
+
+    def test_concurrent_case_variant_movie_creation_recovers_via_iexact(self):
+        existing = Movie.objects.create(
+            user=self.user,
+            title="Zodiac",
+            release_year=2007,
+        )
+        parsed = VocabularyExtractionCandidate.model_validate(
+            vocabulary_payload(movie_title="zodiac")
+        )
+        client = self.llm_client_with_payload(parsed)
+
+        # Simulate a concurrent request inserting "Zodiac" between the initial
+        # lookup (returns None) and Movie.objects.create() (raises real IntegrityError).
+        with patch.object(
+            Movie.objects.get_queryset().__class__,
+            "first",
+            return_value=None,
+        ):
+            result = generate_and_save_vocabulary(
+                user=self.user, title="zodiac", release_year=2007, client=client
+            )
+
+        self.assertFalse(result.movie_created)
+        self.assertEqual(result.movie.pk, existing.pk)
+        self.assertEqual(result.movie.title, "Zodiac")
+        self.assertEqual(result.created_count, 1)
+        self.assertEqual(Movie.objects.filter(user=self.user).count(), 1)

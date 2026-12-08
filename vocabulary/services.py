@@ -20,7 +20,7 @@ from .constants import (
     MIN_GENERATION_CANDIDATE_SURPLUS,
 )
 from .ingestion import SourceDocument
-from .matching import source_contains_term
+from .matching import SourceTextIndex
 from .models import VocabularyItem
 from .providers import (
     SYSTEM_PROMPT,
@@ -525,13 +525,15 @@ def _accept_candidates(
         "other": 0,
     }
 
+    source_index = SourceTextIndex.from_text(source.text) if source is not None else None
+
     for candidate in payload.items:
         term_key = _normalise_title(candidate.word_or_phrase)
         if term_key in seen_terms:
             duplicate_count += 1
             continue
-        if source is not None and not source_contains_term(
-            source.text, candidate.word_or_phrase
+        if source_index is not None and not source_index.contains_term(
+            candidate.word_or_phrase
         ):
             ungrounded_count += 1
             continue
@@ -782,7 +784,7 @@ def _persist_payload(
                 except IntegrityError:
                     locked_movie = Movie.objects.select_for_update().get(
                         user=movie.user,
-                        title=movie.title,
+                        title__iexact=movie.title,
                         release_year=movie.release_year,
                     )
         existing_terms = {
