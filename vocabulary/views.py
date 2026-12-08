@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db.models import Prefetch
 from django.db.models.functions import Lower
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, render
@@ -97,8 +98,10 @@ class VocabularyListView(LoginRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["movies"] = Movie.objects.filter(user=self.request.user).prefetch_related(
-            "vocabulary_items"
+        context["movies"] = (
+            Movie.objects.filter(user=self.request.user)
+            .defer("filtered_subtitle_text")
+            .prefetch_related("vocabulary_items")
         )
         context["form"] = GenerateVocabularyForm()
         return context
@@ -186,7 +189,7 @@ class MovieVocabularyDetailView(LoginRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         movie = get_object_or_404(
-            Movie,
+            Movie.objects.defer("filtered_subtitle_text"),
             pk=self.kwargs["movie_pk"],
             user=self.request.user,
         )
@@ -272,8 +275,13 @@ def generate_vocabulary(request: HttpRequest) -> HttpResponse:
             "skipped_count": result.skipped_count,
             "yield_message": _yield_message(result),
             "source_note": prepared_source.note,
-            "movies": Movie.objects.filter(user=request.user).prefetch_related(
-                "vocabulary_items"
+            "movies": Movie.objects.filter(user=request.user)
+            .defer("filtered_subtitle_text")
+            .prefetch_related(
+                Prefetch(
+                    "vocabulary_items",
+                    queryset=VocabularyItem.objects.only("id", "movie_id", "cefr_level"),
+                )
             ),
         },
     )

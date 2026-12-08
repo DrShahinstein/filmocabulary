@@ -7,7 +7,6 @@
     <meta name="theme-color" content="#163f3a">
     <meta name="csrf-token" content="{{ csrf_token }}">
     <title>{% block title %}Filmocabulary{% endblock %}</title>
-    <link rel="preconnect" href="https://cdn.jsdelivr.net">
     <link rel="stylesheet" href="{% static 'css/app.css' %}">
     {% block extra_head %}{% endblock %}
 </head>
@@ -127,16 +126,8 @@
         {% endif %}
     </div>
 
-    <script defer
-            src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js"
-            integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+"
-            crossorigin="anonymous"
-            referrerpolicy="no-referrer"></script>
-    <script defer
-            src="https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js"
-            integrity="sha384-uTYyvsSSUZeaPhb5RbKlQa0zY/WpX/QHfvg2mczXyBQOpkWPEDy9lczyp+w7SKXu"
-            crossorigin="anonymous"
-            referrerpolicy="no-referrer"></script>
+    <script defer src="{% static 'js/vendor/htmx.min.js' %}"></script>
+    <script defer src="{% static 'js/vendor/lucide.min.js' %}"></script>
     <script defer src="{% static 'js/app.js' %}"></script>
     {% block extra_js %}{% endblock %}
 </body>

@@ -50,28 +50,15 @@ class DashboardTests(TestCase):
             any("{% csrf_token %}" in str(warning.message) for warning in caught)
         )
 
-    def test_dashboard_uses_htmx_without_loading_jquery(self):
+    def test_dashboard_uses_vendored_htmx_and_lucide_without_cdn_or_jquery(self):
         self.client.force_login(self.user)
 
         response = self.client.get(reverse("movies:dashboard"))
 
-        self.assertContains(response, "htmx.org@2.0.4")
+        self.assertContains(response, "js/vendor/htmx.min.js")
+        self.assertContains(response, "js/vendor/lucide.min.js")
+        self.assertNotContains(response, "cdn.jsdelivr.net", status_code=200)
         self.assertNotContains(response, "jquery", status_code=200)
-
-    def test_dashboard_cdn_scripts_include_subresource_integrity(self):
-        self.client.force_login(self.user)
-
-        response = self.client.get(reverse("movies:dashboard"))
-
-        self.assertContains(
-            response,
-            'integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+"',
-        )
-        self.assertContains(
-            response,
-            'integrity="sha384-uTYyvsSSUZeaPhb5RbKlQa0zY/WpX/QHfvg2mczXyBQOpkWPEDy9lczyp+w7SKXu"',
-        )
-        self.assertContains(response, 'crossorigin="anonymous"', count=2)
 
     def test_dashboard_movie_card_uses_dynamic_cefr_badge(self):
         movie = Movie.objects.create(
@@ -129,6 +116,38 @@ class DashboardTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "1 word", count=5)
+
+    def test_dashboard_defers_subtitle_text_and_unused_vocabulary_fields(self):
+        movie = Movie.objects.create(
+            user=self.user,
+            title="Arrival",
+            release_year=2016,
+            filtered_subtitle_text="Cached subtitle text that should be deferred.",
+            subtitle_cache_version=1,
+        )
+        VocabularyItem.objects.create(
+            movie=movie,
+            word_or_phrase="scrutinize",
+            type=VocabularyItem.Type.VERB,
+            cefr_level="C1",
+            definition_en="Examine carefully.",
+            example_sentence="They scrutinize every message.",
+            blank_sentence="They ___ every message.",
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("movies:dashboard"))
+
+        movies = list(response.context["movies"])
+        self.assertEqual(len(movies), 1)
+        self.assertIn("filtered_subtitle_text", movies[0].get_deferred_fields())
+        prefetched_items = movies[0]._prefetched_objects_cache["vocabulary_items"]
+        self.assertEqual(len(prefetched_items), 1)
+        self.assertTrue(
+            {"definition_en", "example_sentence", "blank_sentence"}.issubset(
+                prefetched_items[0].get_deferred_fields()
+            )
+        )
 
 
 class MovieConstraintTests(TestCase):
