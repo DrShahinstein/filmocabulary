@@ -505,6 +505,79 @@ class OpenSubtitlesSourceAcquisitionTests(SimpleTestCase):
 
         self.assertNotIn("test-api-key", str(raised.exception))
 
+    @override_settings(VOCABULARY_SOURCE_MAX_BYTES=64)
+    def test_rejects_oversized_content_length_before_reading_stream(self):
+        chunks_read = 0
+
+        class CountingStream(httpx.SyncByteStream):
+            def __iter__(self):
+                nonlocal chunks_read
+                chunks_read += 1
+                yield b"x" * 128
+
+        def handler(request):
+            if request.url.path == "/api/v1/subtitles":
+                return httpx.Response(200, json=subtitle_search_result())
+            if request.url.path == "/api/v1/download":
+                return httpx.Response(200, json=download_result())
+            return httpx.Response(
+                200,
+                headers={
+                    "content-type": "application/x-subrip",
+                    "content-length": "128",
+                },
+                stream=CountingStream(),
+            )
+
+        client = httpx.Client(transport=httpx.MockTransport(handler))
+        self.addCleanup(client.close)
+
+        with self.assertRaisesRegex(SourceAcquisitionError, "too large"):
+            acquire_automatic_source(
+                title="Zodiac",
+                release_year=2007,
+                imdb_id="443706",
+                client=client,
+            )
+
+        self.assertEqual(chunks_read, 0)
+
+    @override_settings(VOCABULARY_SOURCE_MAX_BYTES=64)
+    def test_aborts_streaming_download_once_size_limit_is_exceeded(self):
+        chunks_read = 0
+
+        class MultiChunkStream(httpx.SyncByteStream):
+            def __iter__(self):
+                nonlocal chunks_read
+                for _ in range(10):
+                    chunks_read += 1
+                    yield b"x" * 40
+
+        def handler(request):
+            if request.url.path == "/api/v1/subtitles":
+                return httpx.Response(200, json=subtitle_search_result())
+            if request.url.path == "/api/v1/download":
+                return httpx.Response(200, json=download_result())
+            return httpx.Response(
+                200,
+                headers={"content-type": "application/x-subrip"},
+                stream=MultiChunkStream(),
+            )
+
+        client = httpx.Client(transport=httpx.MockTransport(handler))
+        self.addCleanup(client.close)
+
+        with self.assertRaisesRegex(SourceAcquisitionError, "too large"):
+            acquire_automatic_source(
+                title="Zodiac",
+                release_year=2007,
+                imdb_id="443706",
+                client=client,
+            )
+
+        # Two 40-byte chunks exceed the 64-byte limit; remaining 8 chunks are never read.
+        self.assertEqual(chunks_read, 2)
+
 
 class AutomaticSourceConfigurationTests(SimpleTestCase):
     @override_settings(VOCABULARY_AUTO_SOURCE_PROVIDER="")
@@ -520,3 +593,14 @@ class AutomaticSourceConfigurationTests(SimpleTestCase):
     def test_selected_provider_requires_an_api_key(self):
         with self.assertRaisesRegex(SourceConfigurationError, "API key"):
             acquire_automatic_source(title="Zodiac", release_year=2007)
+
+    def test_rejects_non_finite_and_boolean_timeouts(self):
+        for invalid_timeout in (float("nan"), float("inf"), float("-inf"), True, 0):
+            with self.subTest(timeout=invalid_timeout):
+                with override_settings(
+                    VOCABULARY_AUTO_SOURCE_PROVIDER="opensubtitles",
+                    OPENSUBTITLES_API_KEY="test-api-key",
+                    OPENSUBTITLES_TIMEOUT_SECONDS=invalid_timeout,
+                ):
+                    with self.assertRaises(SourceConfigurationError):
+                        acquire_automatic_source(title="Zodiac", release_year=2007)

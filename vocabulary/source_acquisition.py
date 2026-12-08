@@ -1,4 +1,5 @@
 import logging
+import math
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -143,13 +144,17 @@ def _normalise_movie_title(value: str) -> str:
 
 def _positive_timeout() -> float:
     value = getattr(settings, "OPENSUBTITLES_TIMEOUT_SECONDS", 20.0)
+    if isinstance(value, bool):
+        raise SourceConfigurationError(
+            "Automatic source lookup is not configured correctly."
+        )
     try:
         timeout = float(value)
     except (TypeError, ValueError) as exc:
         raise SourceConfigurationError(
             "Automatic source lookup is not configured correctly."
         ) from exc
-    if timeout <= 0:
+    if not math.isfinite(timeout) or timeout <= 0:
         raise SourceConfigurationError(
             "Automatic source lookup is not configured correctly."
         )
@@ -424,6 +429,7 @@ class OpenSubtitlesSourceResolver:
         return matches[0].attributes.files[0]
 
     def _download_subtitle(self, link: str) -> bytes:
+        max_bytes = _source_max_bytes()
         current_url = link
         for _ in range(5):
             parsed = urlparse(current_url)
@@ -444,20 +450,52 @@ class OpenSubtitlesSourceResolver:
                     "Automatic source lookup returned an unsafe download link."
                 )
             try:
-                response = self.client.get(
+                with self.client.stream(
+                    "GET",
                     current_url,
                     headers={"User-Agent": self.user_agent},
                     follow_redirects=False,
-                )
-                if response.is_redirect:
-                    location = response.headers.get("location")
-                    if not location:
+                ) as response:
+                    if response.is_redirect:
+                        location = response.headers.get("location")
+                        if not location:
+                            raise SourceAcquisitionError(
+                                "Automatic source download returned an invalid redirect."
+                            )
+                        current_url = urljoin(current_url, location)
+                        continue
+                    response.raise_for_status()
+
+                    content_type = response.headers.get("content-type", "")
+                    media_type = content_type.split(";", 1)[0].strip().casefold()
+                    if media_type and media_type not in {
+                        "application/octet-stream",
+                        "application/x-subrip",
+                        "text/plain",
+                    }:
                         raise SourceAcquisitionError(
-                            "Automatic source download returned an invalid redirect."
+                            "Automatic source download did not return a subtitle file."
                         )
-                    current_url = urljoin(current_url, location)
-                    continue
-                response.raise_for_status()
+
+                    content_length_header = response.headers.get("content-length")
+                    if content_length_header is not None:
+                        try:
+                            declared_length = int(content_length_header.strip())
+                        except ValueError:
+                            declared_length = None
+                        if declared_length is not None and declared_length > max_bytes:
+                            raise SourceAcquisitionError(
+                                "The automatically downloaded subtitle file is too large."
+                            )
+
+                    chunks = bytearray()
+                    for chunk in response.iter_bytes():
+                        chunks.extend(chunk)
+                        if len(chunks) > max_bytes:
+                            raise SourceAcquisitionError(
+                                "The automatically downloaded subtitle file is too large."
+                            )
+                    return bytes(chunks)
             except SourceAcquisitionError:
                 raise
             except httpx.HTTPError as exc:
@@ -467,23 +505,6 @@ class OpenSubtitlesSourceResolver:
                 raise SourceAcquisitionError(
                     "Automatic source download is temporarily unavailable."
                 ) from exc
-
-            content_type = response.headers.get("content-type", "")
-            media_type = content_type.split(";", 1)[0].strip().casefold()
-            if media_type and media_type not in {
-                "application/octet-stream",
-                "application/x-subrip",
-                "text/plain",
-            }:
-                raise SourceAcquisitionError(
-                    "Automatic source download did not return a subtitle file."
-                )
-            content = response.content
-            if len(content) > _source_max_bytes():
-                raise SourceAcquisitionError(
-                    "The automatically downloaded subtitle file is too large."
-                )
-            return content
 
         raise SourceAcquisitionError(
             "Automatic source download returned too many redirects."
