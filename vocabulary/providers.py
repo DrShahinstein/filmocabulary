@@ -3,6 +3,7 @@
 import json
 import logging
 import math
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from html import escape
 from typing import Any, Protocol
@@ -25,6 +26,10 @@ usage_logger = logging.getLogger("vocabulary.usage")
 LLM_COMPLETION_BASE_TOKENS = 512
 LLM_COMPLETION_TOKENS_PER_ITEM = 160
 SUPPORTED_TOKEN_PARAMETERS = frozenset({"max_tokens", "max_completion_tokens"})
+PARALLEL_TWO_CHUNK_MIN_LINES = 200
+PARALLEL_TWO_CHUNK_MIN_CANDIDATES = 6
+PARALLEL_FOUR_CHUNK_MIN_LINES = 400
+PARALLEL_FOUR_CHUNK_MIN_CANDIDATES = 12
 BASE_VERBS_ENDING_ED = frozenset(
     {
         "bleed",
@@ -369,12 +374,118 @@ def _format_source_for_prompt(
     return "\n\n".join(sections), True
 
 
+def _extraction_chunk_count(
+    source: SourceDocument | None,
+    candidate_limit: int,
+) -> int:
+    if source is None:
+        return 1
+    line_count = len(source.text.splitlines())
+    if (
+        line_count >= PARALLEL_FOUR_CHUNK_MIN_LINES
+        and candidate_limit >= PARALLEL_FOUR_CHUNK_MIN_CANDIDATES
+    ):
+        return 4
+    if (
+        line_count >= PARALLEL_TWO_CHUNK_MIN_LINES
+        and candidate_limit >= PARALLEL_TWO_CHUNK_MIN_CANDIDATES
+    ):
+        return 2
+    return 1
+
+
+def _split_source_chunks(
+    source: SourceDocument,
+    chunk_count: int,
+) -> tuple[SourceDocument, ...]:
+    if chunk_count <= 1:
+        return (source,)
+    lines = source.text.splitlines()
+    total = len(lines)
+    chunks: list[SourceDocument] = []
+    for index in range(chunk_count):
+        start = (index * total) // chunk_count
+        end = ((index + 1) * total) // chunk_count
+        chunks.append(
+            SourceDocument(
+                text="\n".join(lines[start:end]),
+                format=source.format,
+                filename=source.filename,
+                pre_filtered=source.pre_filtered,
+            )
+        )
+    return tuple(chunks)
+
+
+def _per_chunk_candidate_limit(candidate_limit: int, chunk_count: int) -> int:
+    base = max(1, math.ceil(candidate_limit / chunk_count))
+    overlap_buffer = 1 if base <= 6 else 2
+    return min(candidate_limit, base + overlap_buffer)
+
+
+def _merge_chunk_results(
+    results: list[VocabularyProviderResult],
+    *,
+    candidate_limit: int,
+) -> VocabularyProviderResult:
+    """Merge per-chunk extraction results via round-robin interleaving.
+
+    Interleaving gives every act of the film an equal share of the final budget
+    even when some chunks return extra candidates, while deduplicating recurring
+    terms across chunks without costing a chunk its turn.
+    """
+    merged_items: list[VocabularyItemCandidate] = []
+    seen_terms: set[str] = set()
+    cursors = [0] * len(results)
+
+    while len(merged_items) < candidate_limit:
+        progressed = False
+        for chunk_idx, result in enumerate(results):
+            items = result.items
+            cursor = cursors[chunk_idx]
+            while cursor < len(items):
+                candidate = items[cursor]
+                cursor += 1
+                term_key = " ".join(candidate.word_or_phrase.split()).casefold()
+                if term_key in seen_terms:
+                    continue
+                seen_terms.add(term_key)
+                merged_items.append(candidate)
+                progressed = True
+                break
+            cursors[chunk_idx] = cursor
+            if len(merged_items) >= candidate_limit:
+                break
+        if not progressed:
+            break
+
+    schema_rejections = CandidateSchemaRejections(
+        invalid_term=sum(r.schema_rejections.invalid_term for r in results),
+        invalid_type=sum(r.schema_rejections.invalid_type for r in results),
+        invalid_cefr=sum(r.schema_rejections.invalid_cefr for r in results),
+        invalid_definition=sum(
+            r.schema_rejections.invalid_definition for r in results
+        ),
+        invalid_example=sum(r.schema_rejections.invalid_example for r in results),
+        extra_fields=sum(r.schema_rejections.extra_fields for r in results),
+        other=sum(r.schema_rejections.other for r in results),
+    )
+    return VocabularyProviderResult(
+        movie_title=results[0].movie_title,
+        items=tuple(merged_items),
+        returned_count=len(merged_items) + schema_rejections.total,
+        schema_rejections=schema_rejections,
+    )
+
+
 def _user_prompt(
     *,
     movie_title: str,
     movie_reference: str,
     candidate_limit: int,
     source: SourceDocument | None,
+    chunk_index: int | None = None,
+    chunk_count: int = 1,
 ) -> str:
     user_input = json.dumps(
         {
@@ -401,28 +512,45 @@ def _user_prompt(
             "confident appears in the identified movie's dialogue."
         )
 
-    formatted_source, sectioned = _format_source_for_prompt(source.text)
-    source_metadata = json.dumps(
-        {
-            "format": source.format,
-            "filename": source.filename,
-            "pre_filtered": source.pre_filtered,
-        },
-        ensure_ascii=False,
-    )
-    source_guidance = (
-        "The cleaned movie dialogue appears below. "
-        if source.pre_filtered
-        else "The movie dialogue reference appears below. "
-    )
-    per_part = max(1, math.ceil(candidate_limit / 4))
-    section_guidance = (
-        f"It is divided into PART 1 through PART 4; pick at most {per_part} items from "
-        "each part (moving in order through PART 1, PART 2, PART 3, and PART 4) so the "
-        "entire movie is covered evenly. "
-        if sectioned
-        else ""
-    )
+    is_chunk = chunk_count > 1 and chunk_index is not None
+    if is_chunk:
+        formatted_source = source.text
+        sectioned = False
+    else:
+        formatted_source, sectioned = _format_source_for_prompt(source.text)
+
+    metadata_dict: dict[str, Any] = {
+        "format": source.format,
+        "filename": source.filename,
+        "pre_filtered": source.pre_filtered,
+    }
+    if is_chunk:
+        metadata_dict["part"] = f"{chunk_index}/{chunk_count}"
+    source_metadata = json.dumps(metadata_dict, ensure_ascii=False)
+
+    if is_chunk:
+        source_guidance = (
+            f"The cleaned movie dialogue excerpt below is PART {chunk_index} OF "
+            f"{chunk_count} of the film. "
+            if source.pre_filtered
+            else f"The movie dialogue excerpt below is PART {chunk_index} OF "
+            f"{chunk_count} of the film. "
+        )
+        section_guidance = ""
+    else:
+        source_guidance = (
+            "The cleaned movie dialogue appears below. "
+            if source.pre_filtered
+            else "The movie dialogue reference appears below. "
+        )
+        per_part = max(1, math.ceil(candidate_limit / 4))
+        section_guidance = (
+            f"It is divided into PART 1 through PART 4; pick at most {per_part} items from "
+            "each part (moving in order through PART 1, PART 2, PART 3, and PART 4) so the "
+            "entire movie is covered evenly. "
+            if sectioned
+            else ""
+        )
     return (
         prompt
         + "\n"
@@ -546,6 +674,94 @@ class OpenAICompatibleVocabularyClient:
     owns_client: bool = False
     name: str = "llm"
 
+    def _extract_chunk(
+        self,
+        *,
+        movie_title: str,
+        movie_reference: str,
+        candidate_limit: int,
+        source: SourceDocument | None,
+        chunk_index: int | None = None,
+        chunk_count: int = 1,
+    ) -> VocabularyProviderResult:
+        extraction_prompt = (
+            _user_prompt(
+                movie_title=movie_title,
+                movie_reference=movie_reference,
+                candidate_limit=candidate_limit,
+                source=source,
+                chunk_index=chunk_index,
+                chunk_count=chunk_count,
+            )
+            + "\nReturn JSON only and match the supplied response schema exactly."
+        )
+        phase = (
+            f"extract_part_{chunk_index}_of_{chunk_count}"
+            if chunk_count > 1 and chunk_index is not None
+            else "extract"
+        )
+        return self._request_vocabulary(
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": extraction_prompt},
+            ],
+            candidate_limit=candidate_limit,
+            source_characters=len(source.text) if source is not None else 0,
+            phase=phase,
+        )
+
+    def _extract_candidates(
+        self,
+        *,
+        movie_title: str,
+        movie_reference: str,
+        candidate_limit: int,
+        source: SourceDocument | None,
+    ) -> VocabularyProviderResult:
+        chunk_count = _extraction_chunk_count(source, candidate_limit)
+        if chunk_count <= 1 or source is None:
+            return self._extract_chunk(
+                movie_title=movie_title,
+                movie_reference=movie_reference,
+                candidate_limit=candidate_limit,
+                source=source,
+            )
+
+        chunks = _split_source_chunks(source, chunk_count)
+        chunk_limit = _per_chunk_candidate_limit(candidate_limit, chunk_count)
+        with ThreadPoolExecutor(max_workers=chunk_count) as executor:
+            futures = [
+                executor.submit(
+                    self._extract_chunk,
+                    movie_title=movie_title,
+                    movie_reference=movie_reference,
+                    candidate_limit=chunk_limit,
+                    source=chunk,
+                    chunk_index=index,
+                    chunk_count=chunk_count,
+                )
+                for index, chunk in enumerate(chunks, start=1)
+            ]
+            chunk_results: list[VocabularyProviderResult] = []
+            first_error: Exception | None = None
+            for index, future in enumerate(futures, start=1):
+                try:
+                    chunk_results.append(future.result())
+                except (ProviderRequestError, ProviderResponseError) as exc:
+                    if first_error is None:
+                        first_error = exc
+                    logger.warning(
+                        "LLM parallel extraction chunk %d/%d failed; continuing with remaining parts",
+                        index,
+                        chunk_count,
+                    )
+
+        if not chunk_results:
+            assert first_error is not None
+            raise first_error
+
+        return _merge_chunk_results(chunk_results, candidate_limit=candidate_limit)
+
     def generate(
         self,
         *,
@@ -554,23 +770,11 @@ class OpenAICompatibleVocabularyClient:
         candidate_limit: int,
         source: SourceDocument | None,
     ) -> VocabularyProviderResult:
-        extraction_prompt = (
-            _user_prompt(
-                movie_title=movie_title,
-                movie_reference=movie_reference,
-                candidate_limit=candidate_limit,
-                source=source,
-            )
-            + "\nReturn JSON only and match the supplied response schema exactly."
-        )
-        extracted = self._request_vocabulary(
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": extraction_prompt},
-            ],
+        extracted = self._extract_candidates(
+            movie_title=movie_title,
+            movie_reference=movie_reference,
             candidate_limit=candidate_limit,
-            source_characters=len(source.text) if source is not None else 0,
-            phase="extract",
+            source=source,
         )
         if not extracted.items:
             return extracted
