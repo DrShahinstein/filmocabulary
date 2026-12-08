@@ -647,6 +647,52 @@ class QuizViewTests(TestCase):
 
         self.assertEqual(response.status_code, 405)
 
+    def test_non_htmx_answer_errors_render_full_practice_page(self):
+        question = generate_question(user=self.user, target=self.items[0])
+
+        missing_choice = self.client.post(
+            reverse("quizzes:answer", args=["collection"]),
+            {"question_token": question.token},
+        )
+        self.assertEqual(missing_choice.status_code, 422)
+        self.assertTemplateUsed(missing_choice, "quizzes/practice.html")
+        self.assertTemplateUsed(missing_choice, "partials/mcq_question.html")
+
+        bad_token = self.client.post(
+            reverse("quizzes:answer", args=["collection"]),
+            {"question_token": "tampered", "selected_option": self.items[0].pk},
+        )
+        self.assertEqual(bad_token.status_code, 400)
+        self.assertTemplateUsed(bad_token, "quizzes/practice.html")
+        self.assertTemplateUsed(bad_token, "partials/mcq_question.html")
+
+        wrong_pool = self.client.post(
+            reverse("quizzes:answer", args=["learning"]),
+            {
+                "question_token": question.token,
+                "selected_option": self.items[0].pk,
+            },
+        )
+        self.assertEqual(wrong_pool.status_code, 400)
+        self.assertTemplateUsed(wrong_pool, "quizzes/practice.html")
+
+        self.client.post(
+            reverse("quizzes:answer", args=["collection"]),
+            {
+                "question_token": question.token,
+                "selected_option": self.items[0].pk,
+            },
+        )
+        duplicate = self.client.post(
+            reverse("quizzes:answer", args=["collection"]),
+            {
+                "question_token": question.token,
+                "selected_option": self.items[0].pk,
+            },
+        )
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertTemplateUsed(duplicate, "quizzes/practice.html")
+
     def test_invalid_pool_is_handled_gracefully(self):
         response = self.client.get(reverse("quizzes:question", args=["invalid"]))
 

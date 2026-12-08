@@ -122,6 +122,15 @@ def _question_context(
     return context
 
 
+def _render_question(request, context, status=200):
+    template = (
+        "partials/mcq_question.html"
+        if _is_htmx(request)
+        else "quizzes/practice.html"
+    )
+    return render(request, template, context, status=status)
+
+
 QUIZ_RUNS_SESSION_KEY = "quiz_run_histories"
 MAX_QUIZ_RUNS = 12
 
@@ -367,12 +376,7 @@ class QuizQuestionView(LoginRequiredMixin, View):
 
     @staticmethod
     def _render(request, context, status=200):
-        template = (
-            "partials/mcq_question.html"
-            if _is_htmx(request)
-            else "quizzes/practice.html"
-        )
-        return render(request, template, context, status=status)
+        return _render_question(request, context, status=status)
 
 
 class QuizSkipView(LoginRequiredMixin, View):
@@ -414,12 +418,7 @@ class QuizSkipView(LoginRequiredMixin, View):
             context = _question_context(pool=pool, question=question)
             status = 200
 
-        template = (
-            "partials/mcq_question.html"
-            if _is_htmx(request)
-            else "quizzes/practice.html"
-        )
-        return render(request, template, context, status=status)
+        return _render_question(request, context, status=status)
 
 
 class SavedWordToggleView(LoginRequiredMixin, View):
@@ -463,9 +462,8 @@ class QuizAnswerView(LoginRequiredMixin, View):
         try:
             question = question_from_token(user=request.user, token=token)
         except QuizTokenError as exc:
-            return render(
+            return _render_question(
                 request,
-                "partials/mcq_question.html",
                 _question_context(
                     pool=kwargs["pool"],
                     unavailable_message=str(exc),
@@ -474,9 +472,8 @@ class QuizAnswerView(LoginRequiredMixin, View):
             )
 
         if question.pool != kwargs["pool"]:
-            return render(
+            return _render_question(
                 request,
-                "partials/mcq_question.html",
                 _question_context(
                     pool=kwargs["pool"],
                     unavailable_message=(
@@ -492,12 +489,7 @@ class QuizAnswerView(LoginRequiredMixin, View):
                 **_question_context(pool=question.pool, question=question),
                 "form": form,
             }
-            return render(
-                request,
-                "partials/mcq_question.html",
-                context,
-                status=422,
-            )
+            return _render_question(request, context, status=422)
 
         try:
             result = answer_question(
@@ -506,9 +498,8 @@ class QuizAnswerView(LoginRequiredMixin, View):
                 selected_item_id=form.cleaned_data["selected_option"],
             )
         except (QuizTokenError, DuplicateAnswerError) as exc:
-            return render(
+            return _render_question(
                 request,
-                "partials/mcq_question.html",
                 _question_context(
                     pool=question.pool,
                     filter_spec=question.filter_spec,
