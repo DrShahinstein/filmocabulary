@@ -151,6 +151,35 @@ class QuizEngineTests(TestCase):
         self.assertEqual(question.target, learning)
         self.assertEqual(question.pool, "learning")
 
+    def test_learning_pool_sampling_is_uniform_across_large_pk_gaps(self):
+        first = self.verbs[0]
+        distant = VocabularyItem.objects.create(
+            pk=first.pk + 10_000,
+            movie=self.movie,
+            word_or_phrase="distant-verb",
+            type=VocabularyItem.Type.VERB,
+            cefr_level=VocabularyItem.CefrLevel.C1,
+            definition_en="Distant verb meaning.",
+            example_sentence="They used distant-verb once.",
+            blank_sentence="They used ___ once.",
+        )
+        for item in (first, distant):
+            UserWordStatus.objects.create(
+                user=self.user,
+                vocabulary_item=item,
+                status=UserWordStatus.Status.LEARNING,
+                wrong_count=1,
+            )
+
+        rng = random.Random(0)
+        picked = [
+            generate_question(user=self.user, pool="learning", rng=rng).target.pk
+            for _ in range(40)
+        ]
+
+        self.assertGreaterEqual(picked.count(first.pk), 12)
+        self.assertGreaterEqual(picked.count(distant.pk), 12)
+
     def test_collection_prioritizes_unencountered_words(self):
         for item in [*self.verbs, *self.nouns[:-1]]:
             UserWordStatus.objects.create(

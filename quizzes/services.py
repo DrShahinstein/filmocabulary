@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from django.core import signing
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Max, Min, Subquery
+from django.db.models import Subquery
 from django.db.models.functions import Lower, Trim
 from django.utils import timezone
 
@@ -222,12 +222,12 @@ def targeted_practice_availability(*, user, filter_spec):
 
 
 def _random_row(queryset, rng):
-    bounds = queryset.order_by().aggregate(minimum=Min("pk"), maximum=Max("pk"))
-    if bounds["minimum"] is None:
+    count = queryset.order_by().count()
+    if count == 0:
         return None
 
-    pivot = rng.randint(bounds["minimum"], bounds["maximum"])
-    row = queryset.filter(pk__gte=pivot).order_by("pk").first()
+    offset = rng.randrange(count)
+    row = queryset.order_by("pk")[offset : offset + 1].first()
     return row or queryset.order_by("pk").first()
 
 
