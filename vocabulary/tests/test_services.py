@@ -181,19 +181,19 @@ class VocabularyGenerationServiceTests(TestCase):
         self.assertEqual(request_kwargs["reasoning_effort"], "none")
         self.assertNotIn("extra_body", request_kwargs)
         self.assertIn(
-            "cross-context usefulness",
+            "Cambridge",
             request_kwargs["messages"][0]["content"],
         )
         self.assertIn(
-            "same lexeme as the source occurrence",
+            "lookup-ready dictionary headwords",
             request_kwargs["messages"][0]["content"],
         )
         self.assertIn(
-            "only exceptional high-utility B1 items",
-            request_kwargs["messages"][1]["content"],
+            "phrasal verbs",
+            request_kwargs["messages"][0]["content"],
         )
         self.assertIn(
-            "quality determines the final count",
+            "Stop early if fewer genuinely worthwhile items exist",
             request_kwargs["messages"][1]["content"],
         )
         self.assertIn(
@@ -240,6 +240,58 @@ class VocabularyGenerationServiceTests(TestCase):
         request_kwargs = client.chat.completions.create.call_args.kwargs
         self.assertEqual(request_kwargs["max_tokens"], 6_272)
 
+    def test_single_pass_filters_inflected_verb_headwords_but_keeps_base_verbs(self):
+        payload = vocabulary_payload(item_count=4)
+        payload["items"][0].update(
+            {
+                "word_or_phrase": "exceed",
+                "type": "verb",
+                "definition_en": "To be greater than a number or limit.",
+                "example_sentence": "The final repair cost may exceed our budget.",
+            }
+        )
+        payload["items"][1].update(
+            {
+                "word_or_phrase": "shred",
+                "type": "verb",
+                "definition_en": "To cut or tear something into small strips.",
+                "example_sentence": "Please shred the expired documents after lunch.",
+            }
+        )
+        payload["items"][2].update(
+            {
+                "word_or_phrase": "canvas",
+                "type": "verb",
+                "definition_en": "To ask people in an area for support or opinions.",
+                "example_sentence": "Volunteers plan to canvas the neighborhood tonight.",
+            }
+        )
+        payload["items"][3].update(
+            {
+                "word_or_phrase": "scrambling",
+                "type": "verb",
+                "definition_en": "Moving quickly in a disorganized way.",
+                "example_sentence": "The staff were scrambling to finish the work.",
+            }
+        )
+        client = self.llm_client_with_payload(payload)
+
+        result = generate_and_save_vocabulary(
+            user=self.user,
+            title="Zodiac",
+            release_year=2007,
+            item_count=4,
+            client=client,
+        )
+
+        self.assertEqual(client.chat.completions.create.call_count, 1)
+        self.assertEqual(result.created_count, 3)
+        self.assertEqual(result.schema_rejections.invalid_term, 1)
+        saved_terms = set(
+            VocabularyItem.objects.values_list("word_or_phrase", flat=True)
+        )
+        self.assertEqual(saved_terms, {"exceed", "shred", "canvas"})
+
     @override_settings(LLM_EDITORIAL_REVIEW=True)
     def test_editorial_review_filters_inflected_verb_headwords(self):
         initial_payload = vocabulary_payload(item_count=2)
@@ -278,7 +330,7 @@ class VocabularyGenerationServiceTests(TestCase):
         self.assertEqual(client.chat.completions.create.call_count, 2)
         review_request = client.chat.completions.create.call_args_list[1].kwargs
         self.assertIn(
-            "final editor of an ESL vocabulary deck",
+            "final editor of a pre-watch English vocabulary list",
             review_request["messages"][0]["content"],
         )
         self.assertEqual(result.created_count, 1)
@@ -474,8 +526,10 @@ class VocabularyGenerationServiceTests(TestCase):
             "The reporter chose to scrutinize every detail."
         )
         payload["items"][1]["word_or_phrase"] = "utensil"
+        payload["items"][1]["type"] = "noun"
         payload["items"][1]["example_sentence"] = "Each utensil was carefully packed."
         payload["items"][2]["word_or_phrase"] = "cutting edge"
+        payload["items"][2]["type"] = "adjective"
         payload["items"][2]["example_sentence"] = (
             "The cutting edge method changed their approach."
         )
