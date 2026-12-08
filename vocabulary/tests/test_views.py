@@ -1094,3 +1094,23 @@ class VocabularyRateLimitTests(TestCase):
         self.assertEqual(response.status_code, 429)
         self.assertContains(response, "generation limit", status_code=429)
         self.assertEqual(generate.call_count, 5)
+
+    @override_settings(VOCABULARY_GENERATION_RATE="2/h")
+    @patch("vocabulary.views.generate_and_save_vocabulary")
+    def test_generation_rate_limit_respects_runtime_setting(self, generate):
+        generate.return_value = VocabularyGenerationResult(
+            movie=self.movie,
+            created_count=1,
+            skipped_count=0,
+            movie_created=False,
+        )
+        url = reverse("vocabulary:generate")
+        data = {"title": "Zodiac", "release_year": 2007, "item_count": 10}
+
+        for _ in range(2):
+            self.assertEqual(self.client.post(url, data).status_code, 200)
+
+        response = self.client.post(url, data)
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(generate.call_count, 2)

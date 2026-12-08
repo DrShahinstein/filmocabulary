@@ -32,7 +32,8 @@ from .services import (
 )
 
 
-GENERATION_RATE = getattr(settings, "VOCABULARY_GENERATION_RATE", "5/h")
+def _generation_rate(group, request) -> str:
+    return getattr(settings, "VOCABULARY_GENERATION_RATE", "5/h")
 
 
 def _is_htmx(request: HttpRequest) -> bool:
@@ -192,7 +193,7 @@ class MovieVocabularyDetailView(LoginRequiredMixin, TemplateView):
 
 @login_required
 @require_POST
-@ratelimit(key="user", rate=GENERATION_RATE, method="POST", block=False)
+@ratelimit(key="user", rate=_generation_rate, method="POST", block=False)
 def generate_vocabulary(request: HttpRequest) -> HttpResponse:
     if getattr(request, "limited", False):
         return render(

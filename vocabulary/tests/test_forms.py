@@ -1,5 +1,7 @@
+from unittest.mock import patch
+
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
 from vocabulary.forms import GenerateVocabularyForm, VocabularyGenerationForm
 
@@ -92,3 +94,23 @@ class VocabularyGenerationFormTests(SimpleTestCase):
 
         self.assertFalse(form.is_valid())
         self.assertIn("source_file", form.errors)
+
+    def test_release_year_max_bound_is_evaluated_at_instantiation(self):
+        with patch("vocabulary.forms.current_year", return_value=2099):
+            accepted = VocabularyGenerationForm(
+                {"title": "Future Film", "release_year": 2099, "item_count": 10}
+            )
+            rejected = VocabularyGenerationForm(
+                {"title": "Too Far Film", "release_year": 2100, "item_count": 10}
+            )
+
+            self.assertEqual(accepted.fields["release_year"].widget.attrs["max"], 2099)
+            self.assertTrue(accepted.is_valid(), accepted.errors)
+            self.assertFalse(rejected.is_valid())
+            self.assertIn("release_year", rejected.errors)
+
+    @override_settings(VOCABULARY_DEFAULT_ITEM_COUNT=37)
+    def test_item_count_initial_respects_runtime_setting(self):
+        form = VocabularyGenerationForm()
+
+        self.assertEqual(form.fields["item_count"].initial, 37)

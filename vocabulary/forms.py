@@ -1,5 +1,6 @@
 from django import forms
 from django.conf import settings
+from django.core.validators import MaxValueValidator
 from django.db.models.functions import Lower
 
 from movies.models import Movie, current_year
@@ -78,13 +79,11 @@ class VocabularyGenerationForm(forms.Form):
     release_year = forms.IntegerField(
         required=False,
         min_value=1888,
-        max_value=current_year(),
         widget=forms.NumberInput(attrs={"placeholder": "1999"}),
     )
     item_count = forms.IntegerField(
         min_value=1,
         max_value=MAX_GENERATION_ITEMS,
-        initial=getattr(settings, "VOCABULARY_DEFAULT_ITEM_COUNT", 12),
         label="Entries",
     )
     source_file = forms.FileField(
@@ -98,6 +97,19 @@ class VocabularyGenerationForm(forms.Form):
     )
 
     source_document: SourceDocument | None = None
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        max_year = current_year()
+        release_year_field = self.fields["release_year"]
+        release_year_field.max_value = max_year
+        release_year_field.validators.append(MaxValueValidator(max_year))
+        release_year_field.widget.attrs["max"] = max_year
+        self.fields["item_count"].initial = getattr(
+            settings,
+            "VOCABULARY_DEFAULT_ITEM_COUNT",
+            12,
+        )
 
     def clean_title(self) -> str:
         return " ".join(self.cleaned_data["title"].split())
