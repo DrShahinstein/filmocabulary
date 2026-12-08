@@ -86,22 +86,27 @@ See `.env.example` for descriptions and OpenAI/Gemini/custom-provider examples.
 
 ## Generation Behavior
 
-Filmocabulary normally makes one structured LLM request. It asks for a few extra
-candidates so weak, duplicated, or invalid entries can be removed without affecting the
-rest of the batch. Only vocabulary that passes validation is saved. If fewer words qualify
-than requested, the good results are kept and the system does not make a refill request.
+For short sources or title-only generation, Filmocabulary makes a single structured LLM
+request. For full-length movie transcripts, it automatically splits the cleaned dialogue
+into 2 halves or 4 acts, extracts from each part in parallel, deduplicates recurring
+terms, and interleaves the results round-robin so the entire film is covered evenly.
+
+It asks for a small surplus of candidates so duplicated, ungrounded, invalid, or
+ultra-common A1-A2 bare single-word entries can be excluded during validation without
+touching phrasal verbs, idioms, or collocations. Only vocabulary that passes validation
+is saved. If fewer words qualify than requested, the good results are kept and the
+system does not make a refill request.
 
 ### Optional Editorial Review
 
-Editorial review makes a second LLM request to inspect the first result. It can clean up
-headwords, improve CEFR ratings, and remove vocabulary that is too ordinary, too
-specialized, or not broadly useful.
+Editorial review runs an extra LLM review request over the extracted candidates. It can
+clean up headwords, refine CEFR ratings, and drop items that are too specialized or not
+broadly useful.
 
-It can provide a better final deck, especially when the first extraction is noisy, but it
-is not required for vocabulary generation to work well. Think of it as an optional quality
-control rather than a necessary step.
-
-Enable it when the extra quality is worth the additional tokens:
+It is disabled by default (`LLM_EDITORIAL_REVIEW=False`) because parallel multi-act
+extraction and the A1-A2 single-word filter already deliver strong single-pass quality at
+lower latency and token cost. Enable it when the extra audit pass is worth the additional
+tokens:
 
 ```env
 LLM_EDITORIAL_REVIEW=True

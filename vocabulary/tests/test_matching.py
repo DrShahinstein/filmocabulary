@@ -52,7 +52,7 @@ class SourceTermMatchingTests(SimpleTestCase):
         self.assertTrue(source_contains_term("She brought her friend along.", "bring along"))
         self.assertTrue(source_contains_term("They put the proposal forward.", "put forward"))
 
-    def test_matches_irregular_verbs_shared_with_subtitle_filter(self):
+    def test_matches_additional_irregular_verbs(self):
         cases = (
             ("The council forbade entry.", "forbid"),
             ("He forsook the old alliance.", "forsake"),
