@@ -67,6 +67,13 @@ def _yield_message(result: VocabularyGenerationResult) -> str | None:
             f"{_counted(count, 'generated candidate')} did not match the supplied source and "
             f"{'was' if count == 1 else 'were'} excluded."
         )
+    if VocabularyYieldReason.TOO_BASIC in reasons:
+        count = result.candidate_rejections.too_basic
+        sentences.append(
+            f"{_counted(count, 'generated candidate')} "
+            f"{'is' if count == 1 else 'are'} basic everyday vocabulary and "
+            f"{'was' if count == 1 else 'were'} excluded."
+        )
     if VocabularyYieldReason.INVALID_SCHEMA in reasons:
         count = result.candidate_rejections.malformed
         sentences.append(

@@ -128,6 +128,7 @@ def _benchmark_payload(
             "editorial_filtered": result.editorial_filtered_count,
             "duplicate": result.rejections.duplicate,
             "ungrounded": result.rejections.ungrounded,
+            "too_basic": result.rejections.too_basic,
             "malformed": result.rejections.malformed,
             "over_limit": result.over_limit_count,
             "schema": {

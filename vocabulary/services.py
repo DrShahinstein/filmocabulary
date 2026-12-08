@@ -11,6 +11,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from movies.models import Movie, current_year
 
+from .basic_words import is_basic_single_word
 from .constants import (
     GENERATION_CANDIDATE_SURPLUS_RATIO,
     MAX_GENERATION_CANDIDATES,
@@ -93,10 +94,11 @@ class CandidateRejections:
     duplicate: int = 0
     ungrounded: int = 0
     malformed: int = 0
+    too_basic: int = 0
 
     @property
     def total(self) -> int:
-        return self.duplicate + self.ungrounded + self.malformed
+        return self.duplicate + self.ungrounded + self.malformed + self.too_basic
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +126,7 @@ class VocabularyYieldReason(StrEnum):
     PROVIDER_SHORTFALL = "provider_shortfall"
     GENERATED_DUPLICATE = "generated_duplicate"
     UNGROUNDED = "ungrounded"
+    TOO_BASIC = "too_basic"
     INVALID_SCHEMA = "invalid_schema"
     ALREADY_SAVED = "already_saved"
     OTHER = "other"
@@ -174,6 +177,7 @@ class VocabularyPromptBenchmarkResult:
         return (
             self.rejections.duplicate
             + self.rejections.ungrounded
+            + self.rejections.too_basic
             + self.schema_rejections.total
             + self.over_limit_count
             + self.editorial_filtered_count
@@ -226,6 +230,8 @@ class VocabularyGenerationResult:
                 reasons.append(VocabularyYieldReason.GENERATED_DUPLICATE)
             if self.candidate_rejections.ungrounded:
                 reasons.append(VocabularyYieldReason.UNGROUNDED)
+            if self.candidate_rejections.too_basic:
+                reasons.append(VocabularyYieldReason.TOO_BASIC)
             if self.candidate_rejections.malformed:
                 reasons.append(VocabularyYieldReason.INVALID_SCHEMA)
         if self.skipped_count:
@@ -510,6 +516,7 @@ def _accept_candidates(
     accepted: list[VocabularyItemResponse] = []
     duplicate_count = 0
     ungrounded_count = 0
+    too_basic_count = 0
     cloze_counts = {
         "missing_target": 0,
         "ambiguous_target": 0,
@@ -527,6 +534,9 @@ def _accept_candidates(
             source.text, candidate.word_or_phrase
         ):
             ungrounded_count += 1
+            continue
+        if is_basic_single_word(candidate.word_or_phrase, candidate.type):
+            too_basic_count += 1
             continue
 
         blank_sentence = None
@@ -557,6 +567,7 @@ def _accept_candidates(
             duplicate=duplicate_count,
             ungrounded=ungrounded_count,
             malformed=payload.schema_rejections.total,
+            too_basic=too_basic_count,
         ),
         ClozeIneligibility(**cloze_counts),
     )
@@ -684,7 +695,7 @@ def _request_payload(
         "Vocabulary candidate yield: provider=%s requested_items=%d "
         "candidate_limit=%d initial_returned=%d initial_accepted=%d "
         "initial_rejected=%d final_accepted=%d "
-        "rejection_reasons=duplicate:%d,ungrounded:%d,malformed:%d "
+        "rejection_reasons=duplicate:%d,ungrounded:%d,too_basic:%d,malformed:%d "
         "schema_reasons=term:%d,type:%d,cefr:%d,definition:%d,example:%d,"
         "extra:%d,other:%d cloze_ineligible=%d "
         "cloze_reasons=missing:%d,ambiguous:%d,preexisting_blank:%d,"
@@ -698,6 +709,7 @@ def _request_payload(
         min(len(accepted), item_count),
         initial_rejections.duplicate,
         initial_rejections.ungrounded,
+        initial_rejections.too_basic,
         initial_rejections.malformed,
         first_payload.schema_rejections.invalid_term,
         first_payload.schema_rejections.invalid_type,
