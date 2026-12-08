@@ -3,16 +3,17 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 
-_WORD_RE = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)?", re.UNICODE)
-_APOSTROPHE_TRANSLATION = str.maketrans(
+WORD_RE = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)?", re.UNICODE)
+APOSTROPHE_TRANSLATION = str.maketrans(
     {
         "\u2018": "'",
         "\u2019": "'",
         "\u02bc": "'",
         "\uff07": "'",
+        "`": "'",
     }
 )
-_DASH_TRANSLATION = str.maketrans(
+DASH_TRANSLATION = str.maketrans(
     {
         "-": " ",
         "\u2010": " ",
@@ -28,106 +29,134 @@ _CONTRACTIONS: dict[str, tuple[str, ...]] = {
     "shan't": ("shall", "not"),
     "won't": ("will", "not"),
 }
-_IRREGULAR_LEMMAS: dict[str, tuple[str, ...]] = {
+IRREGULAR_LEMMAS: dict[str, tuple[str, ...]] = {
     "arisen": ("arise",),
     "arose": ("arise",),
-    "bought": ("buy",),
-    "brought": ("bring",),
     "became": ("become",),
     "began": ("begin",),
     "begun": ("begin",),
     "better": ("good",),
+    "borne": ("bear",),
+    "bought": ("buy",),
     "broke": ("break",),
     "broken": ("break",),
+    "brought": ("bring",),
     "caught": ("catch",),
+    "children": ("child",),
     "dealt": ("deal",),
     "did": ("do",),
     "does": ("do",),
     "done": ("do",),
-    "drove": ("drive",),
     "driven": ("drive",),
-    "fell": ("fall",),
+    "drove": ("drive",),
+    "dug": ("dig",),
     "fallen": ("fall",),
+    "feet": ("foot",),
+    "fell": ("fall",),
     "felt": ("feel",),
     "fled": ("flee",),
+    "forbade": ("forbid",),
+    "forbidden": ("forbid",),
+    "forgave": ("forgive",),
+    "forgiven": ("forgive",),
+    "forsaken": ("forsake",),
+    "forsook": ("forsake",),
+    "fought": ("fight",),
     "found": ("find",),
+    "froze": ("freeze",),
+    "frozen": ("freeze",),
     "gave": ("give",),
+    "geese": ("goose",),
     "given": ("give",),
     "gone": ("go",),
     "got": ("get",),
     "gotten": ("get",),
-    "guerilla": ("guerrilla",),
-    "guerrilla": ("guerilla",),
     "grew": ("grow",),
     "grown": ("grow",),
-    "held": ("hold",),
-    "heard": ("hear",),
+    "guerilla": ("guerrilla",),
+    "guerrilla": ("guerilla",),
     "had": ("have",),
     "has": ("have",),
+    "heard": ("hear",),
+    "held": ("hold",),
+    "hid": ("hide",),
+    "hidden": ("hide",),
     "kept": ("keep",),
     "knew": ("know",),
     "known": ("know",),
+    "laid": ("lay",),
     "led": ("lead",),
     "left": ("leave",),
+    "lost": ("lose",),
     "made": ("make",),
     "meant": ("mean",),
+    "men": ("man",),
     "met": ("meet",),
+    "mice": ("mouse",),
+    "misled": ("mislead",),
+    "overcame": ("overcome",),
     "paid": ("pay",),
+    "people": ("person",),
+    "proven": ("prove",),
     "ran": ("run",),
     "read": ("read",),
+    "ridden": ("ride",),
     "risen": ("rise",),
     "rose": ("rise",),
     "said": ("say",),
+    "sank": ("sink",),
     "saw": ("see",),
     "seen": ("see",),
-    "sold": ("sell",),
     "sent": ("send",),
     "shaken": ("shake",),
     "shook": ("shake",),
     "shrank": ("shrink",),
     "shrunk": ("shrink",),
+    "sold": ("sell",),
+    "sought": ("seek",),
     "spoke": ("speak",),
     "spoken": ("speak",),
+    "stole": ("steal",),
+    "stolen": ("steal",),
+    "struck": ("strike",),
+    "swore": ("swear",),
+    "sworn": ("swear",),
+    "taken": ("take",),
     "taught": ("teach",),
+    "teeth": ("tooth",),
     "thought": ("think",),
     "told": ("tell",),
     "took": ("take",),
-    "taken": ("take",),
     "understood": ("understand",),
+    "undertaken": ("undertake",),
+    "undertook": ("undertake",),
     "was": ("be",),
-    "were": ("be",),
     "went": ("go",),
-    "worse": ("bad",),
-    "worn": ("wear",),
-    "wore": ("wear",),
-    "won": ("win",),
+    "were": ("be",),
+    "withdrawn": ("withdraw",),
+    "withdrew": ("withdraw",),
     "woke": ("wake",),
     "woken": ("wake",),
-    "wrote": ("write",),
+    "women": ("woman",),
+    "won": ("win",),
+    "wore": ("wear",),
+    "worn": ("wear",),
+    "worse": ("bad",),
     "written": ("write",),
+    "wrote": ("write",),
 }
-_IRREGULAR_LEMMAS.update(
-    {
-        "children": ("child",),
-        "feet": ("foot",),
-        "geese": ("goose",),
-        "men": ("man",),
-        "mice": ("mouse",),
-        "people": ("person",),
-        "teeth": ("tooth",),
-        "women": ("woman",),
-    }
-)
-_PARTICLES = frozenset(
+SEPARABLE_PARTICLES = frozenset(
     {
         "about",
         "across",
         "after",
+        "along",
         "around",
         "away",
         "back",
         "by",
         "down",
+        "forward",
         "in",
         "into",
         "off",
@@ -174,10 +203,10 @@ def _expand_token(token: str) -> tuple[str, ...]:
 def _tokens_with_spans(value: str) -> tuple[_Token, ...]:
     # Both translations are one-character substitutions, so match offsets still
     # refer to the original string.
-    normalised = value.translate(_APOSTROPHE_TRANSLATION)
-    normalised = normalised.translate(_DASH_TRANSLATION)
+    normalised = value.translate(APOSTROPHE_TRANSLATION)
+    normalised = normalised.translate(DASH_TRANSLATION)
     expanded: list[_Token] = []
-    for match in _WORD_RE.finditer(normalised):
+    for match in WORD_RE.finditer(normalised):
         token = match.group(0).casefold()
         for value_part in _expand_token(token):
             expanded.append(_Token(value_part, match.start(), match.end()))
@@ -191,7 +220,7 @@ def normalise_tokens(value: str) -> tuple[str, ...]:
 @lru_cache(maxsize=16_384)
 def lemma_candidates(token: str) -> frozenset[str]:
     forms = {token}
-    forms.update(_IRREGULAR_LEMMAS.get(token, ()))
+    forms.update(IRREGULAR_LEMMAS.get(token, ()))
 
     if token.endswith("'s") and len(token) > 3:
         forms.add(token[:-2])
@@ -290,7 +319,7 @@ def find_term_matches(source_text: str, term: str) -> tuple[TermMatch, ...]:
             if not overlaps_exact(spans):
                 matches.add(spans)
 
-    if len(term_tokens) == 2 and term_tokens[1] in _PARTICLES:
+    if len(term_tokens) == 2 and term_tokens[1] in SEPARABLE_PARTICLES:
         verb, particle = term_tokens
         for start, source_token in enumerate(source_tokens):
             if not _tokens_match(source_token.value, verb):

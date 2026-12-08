@@ -7,6 +7,13 @@ from typing import Literal
 
 from .constants import MAX_GENERATION_ITEMS
 from .ingestion import SourceDocument
+from .matching import (
+    APOSTROPHE_TRANSLATION as _APOSTROPHE_TRANSLATION,
+    DASH_TRANSLATION as _DASH_TRANSLATION,
+    IRREGULAR_LEMMAS as _IRREGULAR_LEMMAS,
+    SEPARABLE_PARTICLES,
+    WORD_RE as _WORD_RE,
+)
 
 
 CEFRLevel = Literal["B1", "B2", "C1", "C2"]
@@ -17,122 +24,9 @@ DEFAULT_MAX_CHARACTERS = 6_000
 MAX_UTTERANCE_CHARACTERS = 420
 
 _LEVEL_WEIGHT: dict[CEFRLevel, int] = {"B1": 1, "B2": 2, "C1": 3, "C2": 4}
-_WORD_RE = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)?", re.UNICODE)
 _TERMINAL_RE = re.compile(r"[.!?\u2026][\"'\]\)]*$")
 _SPEAKER_RE = re.compile(r"^(?:-\s+|[A-Za-z][A-Za-z0-9 .'-]{0,24}:\s*)")
-_APOSTROPHE_TRANSLATION = str.maketrans(
-    {
-        "\u2018": "'",
-        "\u2019": "'",
-        "\u02bc": "'",
-        "`": "'",
-    }
-)
-_DASH_TRANSLATION = str.maketrans(
-    {
-        "-": " ",
-        "\u2010": " ",
-        "\u2011": " ",
-        "\u2012": " ",
-        "\u2013": " ",
-        "\u2014": " ",
-        "\u2212": " ",
-    }
-)
-_PARTICLES = frozenset(
-    {
-        "about",
-        "across",
-        "after",
-        "along",
-        "around",
-        "at",
-        "away",
-        "back",
-        "by",
-        "down",
-        "for",
-        "forward",
-        "in",
-        "into",
-        "off",
-        "on",
-        "out",
-        "over",
-        "through",
-        "to",
-        "together",
-        "up",
-        "upon",
-        "with",
-    }
-)
-_IRREGULAR_LEMMAS: dict[str, tuple[str, ...]] = {
-    "arisen": ("arise",),
-    "arose": ("arise",),
-    "borne": ("bear",),
-    "bought": ("buy",),
-    "brought": ("bring",),
-    "caught": ("catch",),
-    "dealt": ("deal",),
-    "dug": ("dig",),
-    "fled": ("flee",),
-    "forbade": ("forbid",),
-    "forbidden": ("forbid",),
-    "forgave": ("forgive",),
-    "forgiven": ("forgive",),
-    "forsaken": ("forsake",),
-    "forsook": ("forsake",),
-    "fought": ("fight",),
-    "found": ("find",),
-    "froze": ("freeze",),
-    "frozen": ("freeze",),
-    "gave": ("give",),
-    "given": ("give",),
-    "gone": ("go",),
-    "grew": ("grow",),
-    "grown": ("grow",),
-    "held": ("hold",),
-    "hid": ("hide",),
-    "hidden": ("hide",),
-    "kept": ("keep",),
-    "knew": ("know",),
-    "known": ("know",),
-    "laid": ("lay",),
-    "led": ("lead",),
-    "left": ("leave",),
-    "lost": ("lose",),
-    "meant": ("mean",),
-    "misled": ("mislead",),
-    "overcame": ("overcome",),
-    "proven": ("prove",),
-    "ran": ("run",),
-    "ridden": ("ride",),
-    "rose": ("rise",),
-    "sank": ("sink",),
-    "sought": ("seek",),
-    "spoke": ("speak",),
-    "spoken": ("speak",),
-    "stole": ("steal",),
-    "stolen": ("steal",),
-    "struck": ("strike",),
-    "swore": ("swear",),
-    "sworn": ("swear",),
-    "taught": ("teach",),
-    "thought": ("think",),
-    "took": ("take",),
-    "undertaken": ("undertake",),
-    "undertook": ("undertake",),
-    "went": ("go",),
-    "withdrew": ("withdraw",),
-    "withdrawn": ("withdraw",),
-    "woke": ("wake",),
-    "woken": ("wake",),
-    "wore": ("wear",),
-    "worn": ("wear",),
-    "wrote": ("write",),
-    "written": ("write",),
-}
+_PARTICLES = SEPARABLE_PARTICLES | frozenset({"at", "for", "to", "upon", "with"})
 
 
 class SubtitleFilterConfigurationError(RuntimeError):

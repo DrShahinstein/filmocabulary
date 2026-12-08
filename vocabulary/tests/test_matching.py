@@ -49,6 +49,27 @@ class SourceTermMatchingTests(SimpleTestCase):
 
     def test_matches_separable_phrasal_verb(self):
         self.assertTrue(source_contains_term("She backed her colleague up.", "back up"))
+        self.assertTrue(source_contains_term("She brought her friend along.", "bring along"))
+        self.assertTrue(source_contains_term("They put the proposal forward.", "put forward"))
+
+    def test_matches_irregular_verbs_shared_with_subtitle_filter(self):
+        cases = (
+            ("The council forbade entry.", "forbid"),
+            ("He forsook the old alliance.", "forsake"),
+            ("Investigators sought a clearer motive.", "seek"),
+            ("The witness withdrew the claim.", "withdraw"),
+            ("She overcame every obstacle.", "overcome"),
+            ("The report misled the committee.", "mislead"),
+            ("They undertook a risky mission.", "undertake"),
+            ("The bridge has borne heavy loads.", "bear"),
+            ("Someone stole the ledger.", "steal"),
+            ("The storm struck at midnight.", "strike"),
+            ("He swore to tell the truth.", "swear"),
+            ("The pipes froze overnight.", "freeze"),
+        )
+        for sentence, lemma in cases:
+            with self.subTest(sentence=sentence, lemma=lemma):
+                self.assertTrue(source_contains_term(sentence, lemma))
 
     def test_does_not_match_inside_a_larger_word(self):
         self.assertFalse(source_contains_term("They overscrutinized it.", "scrutinize"))
