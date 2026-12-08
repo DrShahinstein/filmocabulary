@@ -54,6 +54,41 @@ No loose ends.
             "We need to scrutinize this clue & every detail.\nNo loose ends.",
         )
 
+    def test_strips_sdh_annotations_music_cues_and_subtitle_credits(self):
+        document = parse_source_text(
+            """1
+00:00:01,000 --> 00:00:02,000
+Advertise your product or brand here
+contact www.OpenSubtitles.org today
+
+2
+00:00:03,000 --> 00:00:05,000
+[DRAMATIC MUSIC]
+(sighs)
+♪ Running in the rain ♪
+
+3
+00:00:06,000 --> 00:00:08,000
+[whispering] We must corroborate her alibi (before dawn).
+
+4
+00:00:09,000 --> 00:00:10,000
+...
+
+5
+00:00:11,000 --> 00:00:12,000
+Synced and corrected by Someone
+[ENGLISH]
+""",
+            source_format="srt",
+            filename="movie.srt",
+        )
+
+        self.assertEqual(
+            document.text,
+            "We must corroborate her alibi (before dawn).",
+        )
+
     def test_rejects_malformed_srt(self):
         with self.assertRaisesRegex(SourceIngestionError, "not valid SubRip"):
             parse_source_text(

@@ -21,6 +21,23 @@ _FORMAT_ALIASES: dict[str, SourceFormat] = {
     "txt": "script",
 }
 _SRT_OVERRIDE_TAG = re.compile(r"\{\\[^{}]+\}")
+_SRT_BRACKET_ANNOTATION = re.compile(r"\[[^\[\]]*\]")
+_SRT_STANDALONE_PARENS = re.compile(r"^\([^()]*\)$")
+_SRT_MUSIC_CUE = re.compile(r"[♪♫]")
+_SRT_HAS_LETTER = re.compile(r"[^\W\d_]", re.UNICODE)
+_SRT_CREDIT_OR_AD = re.compile(
+    r"(?:"
+    r"opensubtitles\.(?:org|com)"
+    r"|https?://|www\."
+    r"|\bsubtitles?\s+by\b"
+    r"|\bsync(?:ed|hronized)?\s+(?:and\s+corrected\s+)?by\b"
+    r"|\bcorrected\s+by\b"
+    r"|\badvertise\s+your\s+product\b"
+    r"|\bsupport\s+us\s+and\s+become\s+vip\b"
+    r"|\b(?:all\s+)?subtitles?\s+(?:are\s+)?(?:provided|created|ripped)\s+by\b"
+    r")",
+    re.IGNORECASE,
+)
 
 
 class SourceIngestionError(ValueError):
@@ -99,6 +116,24 @@ def _parse_script(value: str) -> str:
     return _normalise_lines(value)
 
 
+def _clean_srt_cue(raw_content: str) -> str:
+    content = _SRT_OVERRIDE_TAG.sub("", raw_content)
+    content = html.unescape(strip_tags(content))
+    cleaned_lines: list[str] = []
+    for raw_line in content.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        line = " ".join(raw_line.split())
+        if not line or _SRT_MUSIC_CUE.search(line) or _SRT_CREDIT_OR_AD.search(line):
+            continue
+        line = _SRT_BRACKET_ANNOTATION.sub(" ", line)
+        line = " ".join(line.split())
+        if not line or _SRT_STANDALONE_PARENS.fullmatch(line):
+            continue
+        if not _SRT_HAS_LETTER.search(line):
+            continue
+        cleaned_lines.append(line)
+    return " ".join(cleaned_lines)
+
+
 def _parse_srt(value: str) -> str:
     try:
         subtitles = list(srt.parse(value, ignore_errors=False))
@@ -109,9 +144,7 @@ def _parse_srt(value: str) -> str:
 
     dialogue: list[str] = []
     for subtitle in subtitles:
-        content = _SRT_OVERRIDE_TAG.sub("", subtitle.content)
-        content = html.unescape(strip_tags(content))
-        content = " ".join(content.split())
+        content = _clean_srt_cue(subtitle.content)
         if content and (not dialogue or dialogue[-1] != content):
             dialogue.append(content)
 
