@@ -518,6 +518,38 @@ class VocabularyGenerationServiceTests(TestCase):
         self.assertIn("untrusted reference data", user_prompt)
         self.assertIn("SOURCE_TEXT_START", user_prompt)
         self.assertIn(source.text, user_prompt)
+        self.assertNotIn("=== PART 1 OF 4 ===", user_prompt)
+
+    def test_long_source_is_sectioned_into_four_parts_in_prompt(self):
+        parsed = VocabularyExtractionCandidate.model_validate(vocabulary_payload())
+        client = self.llm_client_with_payload(parsed)
+        lines = [
+            f"Scene {index} requires us to scrutinize every detail."
+            for index in range(1, 85)
+        ]
+        source = SourceDocument(
+            text="\n".join(lines),
+            format="script",
+            filename="zodiac.txt",
+            pre_filtered=True,
+        )
+
+        generate_and_save_vocabulary(
+            user=self.user,
+            title="Zodiac",
+            release_year=2007,
+            item_count=5,
+            client=client,
+            source=source,
+        )
+
+        user_prompt = client.chat.completions.create.call_args.kwargs["messages"][1][
+            "content"
+        ]
+        for part in range(1, 5):
+            self.assertIn(f"=== PART {part} OF 4 ===", user_prompt)
+        self.assertIn("PART 1 through PART 4", user_prompt)
+        self.assertIn("pick at most 2 items from each part", user_prompt)
 
     def test_source_grounding_accepts_inflected_and_punctuated_forms(self):
         payload = vocabulary_payload(item_count=3)

@@ -112,7 +112,7 @@ class VocabularyResponseSchemaTests(SimpleTestCase):
         self.assertIn("phrasal verbs", SYSTEM_PROMPT)
         self.assertIn("bare infinitive", SYSTEM_PROMPT)
         self.assertIn("without placeholders", SYSTEM_PROMPT)
-        self.assertIn("entire movie", SYSTEM_PROMPT)
+        self.assertIn("PART 1 through PART 4", SYSTEM_PROMPT)
         self.assertIn("reserve C2", SYSTEM_PROMPT)
         self.assertIn("`candidate_limit` is a ceiling, not a quota", SYSTEM_PROMPT)
         self.assertNotIn('"stolen house"', SYSTEM_PROMPT)
