@@ -58,6 +58,21 @@ class DashboardTests(TestCase):
         self.assertContains(response, "htmx.org@2.0.4")
         self.assertNotContains(response, "jquery", status_code=200)
 
+    def test_dashboard_cdn_scripts_include_subresource_integrity(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("movies:dashboard"))
+
+        self.assertContains(
+            response,
+            'integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+"',
+        )
+        self.assertContains(
+            response,
+            'integrity="sha384-uTYyvsSSUZeaPhb5RbKlQa0zY/WpX/QHfvg2mczXyBQOpkWPEDy9lczyp+w7SKXu"',
+        )
+        self.assertContains(response, 'crossorigin="anonymous"', count=2)
+
     def test_dashboard_movie_card_uses_dynamic_cefr_badge(self):
         movie = Movie.objects.create(
             user=self.user,
