@@ -1,4 +1,4 @@
-{% with vocabulary_count=movie.vocabulary_items.count %}
+{% with vocabulary_count=movie.vocabulary_count %}
 <article class="movie-card" id="movie-{{ movie.pk }}" data-movie-card data-search-value="{{ movie.title|lower }} {{ movie.release_year|default:'' }}">
     <div class="movie-card__poster" aria-hidden="true">
         <span class="movie-card__monogram">{{ movie.title|first|upper }}</span>

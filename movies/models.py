@@ -87,6 +87,16 @@ class Movie(models.Model):
         return self.title
 
     @property
+    def vocabulary_count(self) -> int:
+        """Return saved-vocabulary count while reusing prefetched items when present."""
+        prefetched_items = getattr(self, "_prefetched_objects_cache", {}).get(
+            "vocabulary_items"
+        )
+        if prefetched_items is not None:
+            return len(prefetched_items)
+        return self.vocabulary_items.count()
+
+    @property
     def vocabulary_cefr_badge(self) -> str:
         """Summarize the mean saved-vocabulary difficulty for library cards."""
         prefetched_items = getattr(self, "_prefetched_objects_cache", {}).get(

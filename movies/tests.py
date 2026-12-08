@@ -90,6 +90,31 @@ class DashboardTests(TestCase):
         self.assertContains(response, "No saved vocabulary")
         self.assertContains(response, "—")
 
+    def test_dashboard_movie_cards_avoid_n_plus_one_count_queries(self):
+        for index in range(5):
+            movie = Movie.objects.create(
+                user=self.user,
+                title=f"Film {index}",
+                release_year=2000 + index,
+            )
+            VocabularyItem.objects.create(
+                movie=movie,
+                word_or_phrase=f"term-{index}",
+                type=VocabularyItem.Type.VERB,
+                cefr_level="B2",
+                definition_en=f"Definition {index}.",
+                example_sentence=f"They used term-{index} carefully.",
+                blank_sentence="They used ___ carefully.",
+            )
+        self.client.force_login(self.user)
+
+        # Session + user lookup + movies + prefetched vocabulary_items = 4 queries.
+        with self.assertNumQueries(4):
+            response = self.client.get(reverse("movies:dashboard"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "1 word", count=5)
+
 
 class MovieConstraintTests(TestCase):
     @classmethod
