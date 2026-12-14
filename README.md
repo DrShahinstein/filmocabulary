@@ -68,9 +68,13 @@ Example for Fireworks:
 LLM_API_KEY=your-fireworks-key
 LLM_MODEL=accounts/fireworks/models/your-model-name
 LLM_BASE_URL=https://api.fireworks.ai/inference/v1
+LLM_TEMPERATURE=0.2
 LLM_REASONING_EFFORT=none
+LLM_EDITORIAL_REVIEW=False
 ...
 ```
+
+For the best balance of vocabulary quality, yield, speed, and token cost, start with `LLM_TEMPERATURE=0.2`, `LLM_REASONING_EFFORT=none` (omit if your model does not support reasoning controls), and `LLM_EDITORIAL_REVIEW=False`.
 
 Automatic subtitle grounding is optional but also recommended:
 ```dotenv
