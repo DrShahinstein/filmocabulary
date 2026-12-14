@@ -934,6 +934,32 @@ class VocabularyGenerationServiceTests(TestCase):
         self.assertNotIn("temperature", request_kwargs)
         self.assertNotIn("reasoning_effort", request_kwargs)
 
+    def test_reasoning_effort_adds_completion_token_headroom(self):
+        cases = (
+            ("none", 1_792),
+            ("minimal", 1_792 + 2_048),
+            ("low", 1_792 + 4_096),
+            ("MEDIUM", 1_792 + 8_192),
+            ("high", 1_792 + 16_384),
+            ("xhigh", 1_792 + 4_096),
+        )
+        for effort, expected_tokens in cases:
+            with self.subTest(reasoning_effort=effort), override_settings(
+                LLM_REASONING_EFFORT=effort,
+                LLM_MAX_TOKENS_PARAMETER="max_tokens",
+            ):
+                client = self.llm_client_with_payload(vocabulary_payload())
+                generate_and_save_vocabulary(
+                    user=self.user,
+                    title="Zodiac",
+                    release_year=2007,
+                    item_count=5,
+                    client=client,
+                )
+                request_kwargs = client.chat.completions.create.call_args.kwargs
+                self.assertEqual(request_kwargs["max_tokens"], expected_tokens)
+                self.assertEqual(request_kwargs["reasoning_effort"], effort)
+
     def test_database_failure_rolls_back_new_movie(self):
         parsed = VocabularyExtractionCandidate.model_validate(vocabulary_payload())
         client = self.llm_client_with_payload(parsed)

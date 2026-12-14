@@ -25,6 +25,14 @@ usage_logger = logging.getLogger("vocabulary.usage")
 
 LLM_COMPLETION_BASE_TOKENS = 512
 LLM_COMPLETION_TOKENS_PER_ITEM = 160
+LLM_REASONING_HEADROOM_TOKENS: dict[str, int] = {
+    "none": 0,
+    "minimal": 2_048,
+    "low": 4_096,
+    "medium": 8_192,
+    "high": 16_384,
+}
+LLM_DEFAULT_REASONING_HEADROOM_TOKENS = 4_096
 SUPPORTED_TOKEN_PARAMETERS = frozenset({"max_tokens", "max_completion_tokens"})
 PARALLEL_TWO_CHUNK_MIN_LINES = 200
 PARALLEL_TWO_CHUNK_MIN_CANDIDATES = 6
@@ -309,6 +317,26 @@ def _token_parameter_setting() -> str:
             "Vocabulary generation is not configured correctly."
         )
     return value
+
+
+def _completion_token_budget(
+    candidate_limit: int,
+    *,
+    reasoning_effort: str | None,
+) -> int:
+    budget = (
+        LLM_COMPLETION_BASE_TOKENS
+        + LLM_COMPLETION_TOKENS_PER_ITEM * candidate_limit
+    )
+    if reasoning_effort is None:
+        return budget
+    effort = reasoning_effort.strip().casefold()
+    if not effort:
+        return budget
+    return budget + LLM_REASONING_HEADROOM_TOKENS.get(
+        effort,
+        LLM_DEFAULT_REASONING_HEADROOM_TOKENS,
+    )
 
 
 def _vocabulary_response_schema(candidate_limit: int) -> dict[str, Any]:
@@ -878,9 +906,9 @@ class OpenAICompatibleVocabularyClient:
         response_schema = _vocabulary_response_schema(candidate_limit)
         request_options: dict[str, Any] = {
             "model": self.model,
-            self.token_parameter: (
-                LLM_COMPLETION_BASE_TOKENS
-                + LLM_COMPLETION_TOKENS_PER_ITEM * candidate_limit
+            self.token_parameter: _completion_token_budget(
+                candidate_limit,
+                reasoning_effort=self.reasoning_effort,
             ),
             "messages": messages,
             "response_format": {
