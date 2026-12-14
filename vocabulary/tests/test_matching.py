@@ -4,6 +4,7 @@ from django.test import SimpleTestCase
 
 from vocabulary import matching
 from vocabulary.matching import SourceTextIndex, find_term_matches, source_contains_term
+from vocabulary.text import derive_blank_sentence
 
 
 class SourceTermMatchingTests(SimpleTestCase):
@@ -103,4 +104,32 @@ class SourceTermMatchingTests(SimpleTestCase):
         self.assertEqual(
             index.find_matches("back up"),
             find_term_matches(transcript, "back up"),
+        )
+
+    def test_matches_expanded_irregular_verbs_plurals_and_cloze(self):
+        cases = (
+            ("The rescue team stood by during the search.", "stand by"),
+            ("The fortress withstood the siege.", "withstand"),
+            ("Rebels overthrew the regime.", "overthrow"),
+            ("The court upheld the ruling.", "uphold"),
+            ("She underwent a lengthy recovery.", "undergo"),
+            ("They tore down the old warehouse.", "tear down"),
+            ("He clung to the railing.", "cling"),
+            ("They strove for perfection.", "strive"),
+            ("The city faced multiple crises.", "crisis"),
+            ("Scientists studied rare phenomena.", "phenomenon"),
+            ("Their hypotheses were confirmed.", "hypothesis"),
+            ("The criteria were strict.", "criterion"),
+            ("That was the worst outcome.", "bad"),
+        )
+        for sentence, lemma in cases:
+            with self.subTest(sentence=sentence, lemma=lemma):
+                self.assertTrue(source_contains_term(sentence, lemma))
+
+        self.assertEqual(
+            derive_blank_sentence(
+                "stand by",
+                "The rescue team stood by while the divers searched the river.",
+            ),
+            "The rescue team ___ while the divers searched the river.",
         )
