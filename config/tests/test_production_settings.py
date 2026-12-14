@@ -5,7 +5,8 @@ import sys
 from tempfile import TemporaryDirectory
 
 from django.conf import settings
-from django.test import SimpleTestCase
+from django.core.management import call_command
+from django.test import SimpleTestCase, override_settings
 
 
 class HomeProductionSettingsTests(SimpleTestCase):
@@ -82,3 +83,23 @@ class HomeProductionSettingsTests(SimpleTestCase):
         configuration = self.run_settings_probe(TIME_ZONE="   ")
 
         self.assertEqual(configuration["time_zone"], "Europe/Istanbul")
+
+    def test_production_collectstatic_succeeds_with_compressed_manifest_storage(self):
+        with TemporaryDirectory() as static_root:
+            with override_settings(
+                STATIC_ROOT=static_root,
+                STORAGES={
+                    **settings.STORAGES,
+                    "staticfiles": {
+                        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"
+                    },
+                },
+            ):
+                call_command("collectstatic", interactive=False, verbosity=0)
+
+            manifest_path = os.path.join(static_root, "staticfiles.json")
+            self.assertTrue(os.path.exists(manifest_path))
+            with open(manifest_path, encoding="utf-8") as manifest_file:
+                manifest = json.load(manifest_file)
+            self.assertIn("js/vendor/htmx.min.js", manifest["paths"])
+            self.assertIn("js/vendor/lucide.min.js", manifest["paths"])
